@@ -13,3 +13,168 @@ Template per activity:
 **What I verified myself:**
 **Outcome:** (commit / files changed)
 -->
+
+## 1. Tracing a status change end to end (Chat)
+
+**Goal:** Before adding more code, check that I understood the most important
+request in the app, a status change, and that it really goes through
+validation, permissions and the concurrency check in the order I intended.
+
+**What I asked:** "Explain how a status change request flows from the route to
+the database in this project, including validation, permission checks and the
+concurrency check. Reference the exact files and functions."
+
+**What Code0 did:** It traced `POST /api/incidents/:id/transitions` through ten
+steps: the client button, router mount, `requireAuth`, `requireRole`, Zod
+validation, controller, `checkTransition`, `casUpdate`, the timeline write and
+the error handler. It cited a file and line for each step.
+
+**What I verified myself:**
+
+- I opened every one of the 23 file:line references. All 23 point to the
+  function or statement described.
+- It correctly explained why `casUpdate` checks the version twice: the
+  in-memory comparison is only an early exit, and the version in the
+  `findOneAndUpdate` filter is the real guard.
+- **It got one thing wrong:** it said the missing transaction is documented "in
+  the README's Known limitations". No README existed yet. It took a code comment
+  that points to a planned README as evidence that the README exists.
+- **It found one useful gap:** any responder can change status, not only the
+  incident commander. That was intentional (an absent commander must not block
+  the response), but the reason wasn't written down anywhere.
+
+**Outcome:** No code changes. I recorded the "any responder can act" rule as a
+design decision in the README, and wrote the known-limitations section the
+comment refers to.
+
+## 2. Unit tests for the workflow rules (Test Writer agent)
+
+**Goal:** The status rules in `shared/src/incident.js` are used by both the
+server and the UI, but they were only tested indirectly through API tests. I
+wanted them covered on their own, including the edge cases.
+
+**What I asked:** Use the Test Writer agent to write Vitest unit tests for
+`checkTransition` and `isPostmortemComplete`, covering every allowed and
+disallowed transition, the commander rule, the postmortem rule and the closed
+state, and wire them into `npm test` without changing any source files.
+
+**What Code0 did:** The lead agent read the existing server tests to match
+their style, then handed the work to the Test Writer specialist. That report
+came back cut off partway through the file, so the lead agent recovered the
+full file from the specialist's transcript. It produced
+`shared/tests/incident.test.js` (90 tests), added a `test` script and `vitest`
+to `shared/package.json`, and ran lint, Prettier and the full suite. About 5–7
+minutes in total.
+
+**What I verified myself:**
+
+- I read all 266 lines. The cases are generated from the `TRANSITIONS` table,
+  so they can't drift from it. The arithmetic checks out: 5 × 5 = 25 pairs,
+  7 allowed and 18 disallowed.
+- The fixture deliberately satisfies the commander and postmortem rules, so a
+  failing transition test can only be caused by the table. That's a good
+  design.
+- I removed one duplicated test: self-transitions were already covered by the
+  disallowed pairs and by a table check.
+- I removed one test that contradicted Code0's own reasoning. It asserted that
+  an unknown severity such as `SEV9` can be closed with no postmortem. Code0
+  had chosen not to lock in another behaviour that only exists because Zod
+  rejects bad input, and then locked in exactly that kind of behaviour here.
+- Code0 pointed out that `isPostmortemComplete({ summary: 5 })` throws a
+  `TypeError`. Rather than leave it, I changed the function to check that both
+  fields are non-empty strings, and added a test for non-string fields.
+
+**Outcome:** The shared rules have their own test suite, run by the root
+`npm test` and by CI. One small hardening fix went into `isPostmortemComplete`.
+
+## 3. Hunting concurrency bugs (Bug Hunter agent)
+
+**Goal:** The compare-and-set update (`casUpdate`) is the part of the backend I
+was least sure about. I wanted an adversarial review of it and of everything
+that calls it, with no code changes, so I could judge each finding myself.
+
+**What I asked:** Use the Bug Hunter agent to look for bugs, race conditions or
+edge cases in `casUpdate` and its callers. Report only.
+
+**What Code0 found, and what I decided:**
+
+1. **A SEV1 could skip its postmortem by being downgraded while still open.**
+   The severity lock only applied once an incident was resolved, but the
+   postmortem rule looked at the severity at the moment of closing. So: SEV1,
+   then monitoring, then edit to SEV4, then resolve, then close with no
+   postmortem. **Real, and the most serious finding.** I confirmed it by reading
+   `updateIncident` and `checkTransition` together, and the UI made it easy
+   (the severity picker stayed enabled until resolution). **Fix:** incidents now
+   store a `peakSeverity` that only ever moves towards more severe, and the
+   postmortem rule uses it. Re-triaging severity is still allowed (a legitimate
+   need), but it no longer cancels the postmortem. I added a regression test
+   that runs the exact steps above, plus unit tests for `moreSevere` and
+   `peakSeverityOf`.
+2. **Stale requests were reported as rule errors instead of conflicts.** Rule
+   checks ran on fresh data before the version check, so if Alice had already
+   moved an incident to identified, Bob's identical stale request failed with
+   "Cannot move from identified to identified" (422) instead of "someone else
+   changed this" (409). The UI's conflict notice never appeared. **Real.** It
+   also made one of my tests timing-dependent. **Fix:** every write path now
+   calls `assertCurrent(incident, version)` right after loading the incident,
+   before any rule check. I added a deterministic test: a stale replay must
+   return 409. The two-requests-at-once test can no longer flake, because
+   either ordering now ends in 200 + 409.
+3. **A note can land on an incident in the instant it's being closed.** Notes
+   don't carry a version, so a close committed between the note's status check
+   and its insert isn't detected. **Real but minor** (one extra timeline row,
+   no corrupted state). I documented it as a known limitation instead of adding
+   versions to notes, which would make two people adding notes at once conflict
+   with each other for no good reason.
+4. **If the timeline write fails after the incident write, the retry says
+   "Nothing was saved".** The incident has changed, but the retry with the old
+   version gets a 409. **Real**, and it comes from the same missing
+   transaction. Documented in known limitations; the proper fix is MongoDB
+   transactions, which need a replica set.
+5. **Minor notes on `casUpdate`:** a null result can't tell "version moved" from
+   "document deleted". This is harmless because nothing deletes incidents.
+   Its in-memory pre-check became redundant once `assertCurrent` existed, so I
+   removed it.
+
+**What I verified myself:** I read the code behind findings 1 and 2 before
+touching anything, wrote failing-scenario tests for both, and ran the full
+suite. I also checked its "ruled out" list (mass assignment through `$set`, an
+empty `$set`, `transition` not calling `assertNotClosed`), and its reasoning
+holds for each.
+
+**Outcome:** Two real bugs fixed with regression tests, and two limitations
+documented honestly. This was the most valuable Code0 session in the project.
+
+## 4. Building the dashboard stats bar (component development)
+
+**Goal:** Add a summary row above the incident list showing open incidents by
+severity, postmortems still owed, and average times to acknowledge and resolve.
+The API (`/api/stats`) and the data hook (`useStats`) already existed; the
+component didn't.
+
+**What I asked:** Create `StatsBar.jsx` using the existing hook, badges and
+formatting helpers. Handle loading and error states, use only the existing
+design tokens, and render it above the filters without touching other files.
+
+**What Code0 did:** It built the component in about 2 minutes, reusing
+`SeverityBadge`, `formatDuration` and the `panel` style. It took the 30-day
+window from the API response instead of hard-coding it, kept zero counts muted
+so the row doesn't shift as numbers change, and checked that the client still
+builds. It also pointed out, without changing it, that the server's "awaiting
+postmortem" count included incidents that already had a complete postmortem.
+
+**What I verified myself:**
+
+- I read the component. Reuse and the loading and error states are correct, and
+  only the two requested files changed.
+- I changed the labels. It used tracked all-caps labels and `MTTA · 30d`, which
+  clash with the rest of the UI (sentence case, no unexplained acronyms). They
+  now read "Average time to acknowledge … to resolve", with "Last 30 days"
+  shown once.
+- I confirmed the server bug it flagged: the aggregation matched every
+  resolved SEV1/SEV2. I narrowed it to incidents without a complete postmortem
+  and extended the stats test to cover the count dropping to zero once a
+  postmortem is saved.
+
+**Outcome:** New `StatsBar` component on the incidents page, plus a server fix
+for a metric that would have shown the wrong number on the dashboard.

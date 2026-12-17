@@ -54,3 +54,42 @@ mattered.
 ## During development
 
 <!-- Add entries as they happen: what you tried, what got in the way, what helped. -->
+
+11. **Chat treated a comment's claim as fact.** When explaining the code, it
+    said a limitation was documented "in the README's Known limitations". The
+    README didn't exist; only a code comment mentioned it. All 23 line
+    references in the same answer were exact, which makes the one unverified
+    claim easy to miss. Marking statements it checked versus statements it
+    inferred would help.
+
+12. **Hand-off between agents lost data.** The Test Writer's report reached the
+    lead agent cut off partway through a file. The lead agent recovered it by
+    reading the specialist's raw transcript, which worked but took extra time
+    and an extra permission prompt.
+13. **Permission prompts don't say whose file it is.** I was asked to allow a
+    Bash command that read
+    `~/Library/Application Support/Code/User/globalStorage/frigga.code0/agent-sessions/....jsonl`.
+    That is Code0's own internal state, but the prompt looked the same as one
+    touching my project. A label such as "Code0 internal file" would make it an
+    easy yes.
+14. **Good: it noticed files it hadn't touched.** It pointed out that the `docs/`
+    files showed as changed and that it hadn't edited them, instead of quietly
+    including them in its summary. That made reviewing its changes easy.
+15. **Good: the Bug Hunter separated findings from fixes.** It ranked findings
+    by severity, gave each a confidence level and an exact sequence of steps to
+    reproduce it, listed what it had ruled out, and said where something was a
+    product decision rather than a bug. It found a real business-rule bypass
+    that my own tests had missed.
+16. **It said it hadn't executed anything.** It marked finding 1 "confirmed by
+    reading, not executed". Being honest about that is good, but a one-click
+    "turn this reproduction into a failing test" would close the loop between
+    the bug report and the proof.
+17. **Generated UI follows generic conventions, not the project's own.** The
+    component reused the right tokens but added tracked uppercase labels and
+    jargon like "MTTA · 30d", which no other screen in the app uses. Code0
+    indexes components and tokens, but not the copy and typography conventions
+    of the existing UI. Reading a few sibling components for tone before
+    writing would fix this.
+18. **Good: it noticed a server bug while doing a client task, and didn't fix
+    it uninvited.** It stayed inside the two files I allowed and reported the
+    wrong "awaiting postmortem" count separately.
