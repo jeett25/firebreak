@@ -1,11 +1,11 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
+import { env, isTest } from '../config/env.js';
 import { AppError } from '../lib/AppError.js';
 import { User } from '../models/User.js';
 
 // 12 rounds in real use; fewer in tests, where hashing speed is all that matters.
-const BCRYPT_ROUNDS = env.NODE_ENV === 'test' ? 4 : 12;
+const BCRYPT_ROUNDS = isTest ? 4 : 12;
 export const SESSION_HOURS = 8;
 
 // Compared against when the email doesn't exist, so a login attempt takes the
@@ -32,4 +32,7 @@ export async function login({ email, password }) {
 }
 
 export const signToken = (user) =>
-  jwt.sign({ sub: user.id, role: user.role }, env.JWT_SECRET, { expiresIn: `${SESSION_HOURS}h` });
+  jwt.sign({ sub: user.id }, env.JWT_SECRET, {
+    algorithm: 'HS256',
+    expiresIn: `${SESSION_HOURS}h`,
+  });

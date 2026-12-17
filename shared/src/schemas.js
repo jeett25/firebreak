@@ -68,6 +68,6 @@ export const listQuerySchema = z.object({
   status: z.enum([...STATUSES, 'open']).optional(),
   severity: z.enum(SEVERITIES).optional(),
   q: z.string().trim().max(100).optional(),
-  page: z.coerce.number().int().min(1).default(1),
+  page: z.coerce.number().int().min(1).max(10000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });

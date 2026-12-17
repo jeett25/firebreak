@@ -9,6 +9,7 @@ import { pinoHttp } from 'pino-http';
 import { env, isProd } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { errorHandler, notFoundRoute } from './middleware/errorHandler.js';
+import { apiLimiter } from './middleware/rateLimits.js';
 import { authRoutes } from './routes/authRoutes.js';
 import { incidentRoutes, statsRoutes } from './routes/incidentRoutes.js';
 
@@ -16,6 +17,7 @@ const clientDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', env.TRUST_PROXY);
 
   app.use(helmet());
   app.use(cors({ origin: env.CLIENT_ORIGIN, credentials: true }));
@@ -30,6 +32,7 @@ export function createApp() {
       .json({ status: dbUp ? 'ok' : 'degraded', db: dbUp ? 'up' : 'down' });
   });
 
+  app.use('/api', apiLimiter);
   app.use('/api/auth', authRoutes);
   app.use('/api/incidents', incidentRoutes);
   app.use('/api/stats', statsRoutes);

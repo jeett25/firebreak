@@ -14,6 +14,14 @@ const day = 24 * hour;
 const ago = (ms) => new Date(Date.now() - ms);
 const after = (date, ms) => new Date(date.getTime() + ms);
 
+// This wipes the database. Refuse anywhere that could hold real data.
+const isLocal = /^mongodb:\/\/(localhost|127\.0\.0\.1|mongo)(:\d+)?\//.test(env.MONGODB_URI);
+if (env.NODE_ENV === 'production' || (!isLocal && process.env.SEED_ALLOW_REMOTE !== 'yes')) {
+  console.error('Refusing to seed: this deletes all data. Only local databases are allowed');
+  console.error('(set SEED_ALLOW_REMOTE=yes for a throwaway demo database).');
+  process.exit(1);
+}
+
 await mongoose.connect(env.MONGODB_URI);
 await mongoose.connection.dropDatabase();
 await Promise.all([User.init(), Incident.init(), TimelineEvent.init()]);

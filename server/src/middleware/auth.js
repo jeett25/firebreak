@@ -11,7 +11,8 @@ export async function requireAuth(req, _res, next) {
 
   let payload;
   try {
-    payload = jwt.verify(token, env.JWT_SECRET);
+    // Pin the algorithm so a future key change can't open alg-confusion attacks.
+    payload = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] });
   } catch {
     throw new AppError(401, 'UNAUTHENTICATED', 'Your session has expired. Please sign in again');
   }

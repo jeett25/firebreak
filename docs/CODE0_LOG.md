@@ -178,3 +178,37 @@ postmortem" count included incidents that already had a complete postmortem.
 
 **Outcome:** New `StatsBar` component on the incidents page, plus a server fix
 for a metric that would have shown the wrong number on the dashboard.
+
+## 5. Security review (Security Reviewer agent)
+
+**Goal:** Get an outside review of authentication, sessions, rate limiting,
+authorization and validation before publishing the repository.
+
+**What I asked:** Use the Security Reviewer agent to review `server/` and the
+shared Zod schemas, rank findings with an exploit scenario for each, list what
+it ruled out, and change nothing.
+
+**What Code0 found, and what I did:**
+
+| #   | Finding                                                                                                                                           | Verdict                                                                                                                                           | Action                                                                                                                                                                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Request logs contained the session cookie, so anyone with log access could take over a session                                                    | **Real, high.** I confirmed it in `pino-std-serializers` (headers are copied verbatim), and my own dev terminal had been printing request headers | Logger now redacts `cookie`, `authorization` and `set-cookie`. Verified by logging a fake request and checking the cookie is gone                                                        |
+| 2   | Rate limit keyed on the socket IP: behind a proxy every user shares one bucket, so 20 bad logins lock everyone out. Only auth routes were limited | **Real** once deployed                                                                                                                            | `TRUST_PROXY` setting (hop count, default 0) and a general `/api` limiter                                                                                                                |
+| 3   | Seed script drops the database without checking where it's pointed                                                                                | **Real**                                                                                                                                          | Seed refuses to run in production or against a non-local URI unless explicitly allowed. The shared demo password stays on purpose so reviewers can sign in; it's documented as demo-only |
+| 4   | Registration reveals whether an email has an account (409)                                                                                        | Real                                                                                                                                              | **Accepted trade-off**, documented: an internal team tool benefits from a clear "account exists" message. A fix needs email confirmation                                                 |
+| 5   | No per-account login limit, so a distributed guessing attack never trips the IP limit                                                             | **Real**                                                                                                                                          | Added a second login limiter keyed on email (10 per 15 min)                                                                                                                              |
+| 6   | Logout doesn't revoke the JWT; it stays valid for up to 8 hours                                                                                   | Real                                                                                                                                              | Documented as a known limitation (fix: a `tokenVersion` on the user)                                                                                                                     |
+| 7   | `jwt.verify` doesn't pin the algorithm                                                                                                            | Not exploitable today (the agent checked the library)                                                                                             | Pinned to HS256 anyway. Also removed the unused `role` claim from the token, since roles are always read from the database                                                               |
+| 8   | `?page=1e308` passes validation                                                                                                                   | Real, minor                                                                                                                                       | Capped at 10,000, with a test                                                                                                                                                            |
+| 9   | `NODE_ENV=test` in a real deployment silently disables rate limits and weakens hashing                                                            | Real, hardening                                                                                                                                   | One `isTest` flag from validated config used everywhere, with a startup warning outside the test runner                                                                                  |
+| 10  | Error messages echo field and route names                                                                                                         | Informational                                                                                                                                     | No change                                                                                                                                                                                |
+
+**What I verified myself:** I read the library source for #1, confirmed that
+no `trust proxy` setting existed (#2), checked the raw `process.env` read in
+the old limiter (#9) and the uncapped `page` (#8), and checked its "ruled out"
+list against the code. Its claims that Zod strips unknown keys (so the role
+can't be forged at registration) and that Express 5 forwards async errors are
+both correct.
+
+**Outcome:** Six fixes in one commit. Three items are documented as
+deliberate trade-offs or known limitations instead of being quietly ignored.

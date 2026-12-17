@@ -93,3 +93,11 @@ mattered.
 18. **Good: it noticed a server bug while doing a client task, and didn't fix
     it uninvited.** It stayed inside the two files I allowed and reported the
     wrong "awaiting postmortem" count separately.
+19. **Good: the security review read library internals to settle questions.**
+    For the logging and JWT findings it opened `node_modules` source instead of
+    relying on what libraries usually do. One finding came out "real", the
+    other "not exploitable today", each with the evidence.
+20. **Severity labels don't account for deployment context.** The rate-limit
+    finding was "Medium (confirmed)", but it only applies behind a proxy, and
+    locally there isn't one. A "depends on deployment" tag would help someone
+    triaging a long report.

@@ -235,6 +235,11 @@ describe('permissions and validation', () => {
     await agent.get('/api/incidents/not-an-id').expect(404);
   });
 
+  it('rejects absurd page numbers instead of passing them to the database', async () => {
+    const agent = await signIn('reporter');
+    await agent.get('/api/incidents?page=1e308').expect(400);
+  });
+
   it('returns a clean 400 for malformed JSON', async () => {
     const agent = await signIn('reporter');
     const res = await agent
