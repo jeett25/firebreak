@@ -1,0 +1,61 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #eef1f4;
+  --color-surface: #ffffff;
+  --color-ink: #1b2430;
+  --color-muted: #5b6675;
+  --color-line: #d5dbe1;
+  --color-focus: #0f766e;
+
+  --color-sev1: #9f1239;
+  --color-sev2: #c2410c;
+  --color-sev3: #a16207;
+  --color-sev4: #475467;
+
+  --color-st-investigating: #be123c;
+  --color-st-identified: #b45309;
+  --color-st-monitoring: #0369a1;
+  --color-st-resolved: #15803d;
+  --color-st-closed: #667085;
+}
+
+@layer base {
+  html {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+@utility field {
+  @apply w-full rounded border border-line bg-surface px-2.5 py-1.5 text-sm placeholder:text-muted/70 focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none aria-invalid:border-sev1;
+}
+@utility label {
+  @apply mb-1 block text-sm font-medium;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-1.5 rounded px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-ink text-white hover:bg-ink/85;
+}
+@utility btn-secondary {
+  @apply btn border border-line bg-surface hover:bg-canvas;
+}
+@utility panel {
+  @apply rounded-md border border-line bg-surface;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
