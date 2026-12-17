@@ -1,0 +1,64 @@
+export const SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
+
+export const SEVERITY_INFO = {
+  SEV1: 'Critical: core service down for most users',
+  SEV2: 'Major: significant degradation or a key feature unavailable',
+  SEV3: 'Minor: limited impact, workaround exists',
+  SEV4: 'Low: cosmetic or internal-only',
+};
+
+export const STATUSES = ['investigating', 'identified', 'monitoring', 'resolved', 'closed'];
+
+export const OPEN_STATUSES = ['investigating', 'identified', 'monitoring'];
+
+// Allowed moves between statuses. Going backwards is allowed where it happens in
+// real incidents (a fix didn't hold, a theory was wrong); skipping ahead is not.
+export const TRANSITIONS = {
+  investigating: ['identified'],
+  identified: ['investigating', 'monitoring'],
+  monitoring: ['investigating', 'resolved'],
+  resolved: ['investigating', 'closed'],
+  closed: [],
+};
+
+export const POSTMORTEM_REQUIRED = ['SEV1', 'SEV2'];
+
+export function isPostmortemComplete(postmortem) {
+  return Boolean(postmortem?.summary?.trim() && postmortem?.rootCause?.trim());
+}
+
+/**
+ * Decide whether an incident may move to `to`.
+ * Returns { ok: true } or { ok: false, code, message } so the server can
+ * reject with a precise reason and the client can explain a disabled button.
+ */
+export function checkTransition(incident, to) {
+  const from = incident.status;
+
+  if (!TRANSITIONS[from]?.includes(to)) {
+    return {
+      ok: false,
+      code: 'INVALID_TRANSITION',
+      message: `Cannot move from ${from} to ${to}`,
+    };
+  }
+  if (from === 'investigating' && !incident.commander) {
+    return {
+      ok: false,
+      code: 'COMMANDER_REQUIRED',
+      message: 'Someone must take command before the incident can progress',
+    };
+  }
+  if (
+    to === 'closed' &&
+    POSTMORTEM_REQUIRED.includes(incident.severity) &&
+    !isPostmortemComplete(incident.postmortem)
+  ) {
+    return {
+      ok: false,
+      code: 'POSTMORTEM_REQUIRED',
+      message: `${incident.severity} incidents need a postmortem (summary and root cause) before closing`,
+    };
+  }
+  return { ok: true };
+}
