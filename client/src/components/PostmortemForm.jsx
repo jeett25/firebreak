@@ -1,4 +1,4 @@
-import { POSTMORTEM_REQUIRED } from '@sevline/shared';
+import { POSTMORTEM_REQUIRED, peakSeverityOf } from '@sevline/shared';
 import { useState } from 'react';
 import { useSavePostmortem } from '../api/incidents.js';
 import { useAuth } from '../auth/AuthContext.jsx';
@@ -17,7 +17,8 @@ const toForm = (pm) => ({
 export function Postmortem({ incident }) {
   const { user } = useAuth();
   const editable = user.role === 'responder' && incident.status === 'resolved';
-  const required = POSTMORTEM_REQUIRED.includes(incident.severity);
+  const peak = peakSeverityOf(incident);
+  const required = POSTMORTEM_REQUIRED.includes(peak);
 
   if (!['resolved', 'closed'].includes(incident.status)) return null;
 
@@ -28,7 +29,7 @@ export function Postmortem({ incident }) {
       </h2>
       <p className="mt-0.5 mb-4 text-sm text-muted">
         {required
-          ? `Required before a ${incident.severity} incident can be closed: at least a summary and a root cause.`
+          ? `Required before closing, because this incident reached ${peak}: at least a summary and a root cause.`
           : 'Optional for this severity, but still worth a few lines.'}
       </p>
       {editable ? (

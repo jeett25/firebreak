@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useIncidents } from '../api/incidents.js';
 import { SeverityBadge, StatusLabel } from '../components/Badges.jsx';
 import { FormError } from '../components/FormError.jsx';
+import { StatsBar } from '../components/StatsBar.jsx';
 import { timeAgo } from '../lib/format.js';
 
 const STATUS_FILTERS = [
@@ -57,6 +58,8 @@ export function IncidentsPage() {
           Report incident
         </Link>
       </div>
+
+      <StatsBar />
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <div
