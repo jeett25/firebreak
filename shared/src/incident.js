@@ -23,8 +23,17 @@ export const TRANSITIONS = {
 
 export const POSTMORTEM_REQUIRED = ['SEV1', 'SEV2'];
 
+// SEVERITIES is ordered worst first, so the lower index is more severe.
+export const moreSevere = (a, b) => (SEVERITIES.indexOf(a) <= SEVERITIES.indexOf(b) ? a : b);
+
+// The postmortem obligation follows the worst severity an incident ever had,
+// so downgrading a SEV1 to SEV4 before resolving it doesn't skip the postmortem.
+export const peakSeverityOf = (incident) => incident.peakSeverity ?? incident.severity;
+
+const filled = (value) => typeof value === 'string' && value.trim() !== '';
+
 export function isPostmortemComplete(postmortem) {
-  return Boolean(postmortem?.summary?.trim() && postmortem?.rootCause?.trim());
+  return filled(postmortem?.summary) && filled(postmortem?.rootCause);
 }
 
 /**
@@ -49,15 +58,19 @@ export function checkTransition(incident, to) {
       message: 'Someone must take command before the incident can progress',
     };
   }
+  const peak = peakSeverityOf(incident);
   if (
     to === 'closed' &&
-    POSTMORTEM_REQUIRED.includes(incident.severity) &&
+    POSTMORTEM_REQUIRED.includes(peak) &&
     !isPostmortemComplete(incident.postmortem)
   ) {
     return {
       ok: false,
       code: 'POSTMORTEM_REQUIRED',
-      message: `${incident.severity} incidents need a postmortem (summary and root cause) before closing`,
+      message:
+        peak === incident.severity
+          ? `${peak} incidents need a postmortem (summary and root cause) before closing`
+          : `This incident reached ${peak}, so it needs a postmortem (summary and root cause) before closing`,
     };
   }
   return { ok: true };

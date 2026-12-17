@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { OPEN_STATUSES, POSTMORTEM_REQUIRED, checkTransition } from '@sevline/shared';
+import { OPEN_STATUSES, POSTMORTEM_REQUIRED, checkTransition, moreSevere } from '@sevline/shared';
 import { notFound, ruleViolation, versionConflict } from '../lib/AppError.js';
 import { nextSequence } from '../models/Counter.js';
 import { Incident } from '../models/Incident.js';
@@ -17,6 +17,13 @@ async function loadIncident(id) {
   return incident;
 }
 
+// Runs before any rule check. If the client's view is stale, the honest answer
+// is "someone else changed this" (409), not whichever rule the newer state
+// happens to break (422).
+function assertCurrent(incident, version) {
+  if (incident.version !== version) throw versionConflict();
+}
+
 function assertNotClosed(incident) {
   if (incident.status === 'closed') {
     throw ruleViolation('INCIDENT_CLOSED', 'Closed incidents are read-only');
@@ -25,12 +32,11 @@ function assertNotClosed(incident) {
 
 /**
  * Compare-and-set write. The filter includes the version the caller validated
- * against, so if anyone changed the incident in between, the filter matches
- * nothing and we return 409 instead of silently overwriting their change.
+ * against, so if anyone changed the incident between our read and this write,
+ * the filter matches nothing and we return 409 instead of silently
+ * overwriting their change. Callers check assertCurrent first.
  */
 async function casUpdate(incident, expectedVersion, set) {
-  if (incident.version !== expectedVersion) throw versionConflict();
-
   const updated = await Incident.findOneAndUpdate(
     { _id: incident._id, version: expectedVersion },
     { $set: set, $inc: { version: 1 } },
@@ -84,6 +90,7 @@ export async function getIncident(id) {
 export async function createIncident(data, user) {
   const incident = await Incident.create({
     ...data,
+    peakSeverity: data.severity,
     number: await nextSequence('incident'),
     reportedBy: user._id,
   });
@@ -93,15 +100,21 @@ export async function createIncident(data, user) {
 
 export async function updateIncident(id, { version, ...changes }, user) {
   const incident = await loadIncident(id);
+  assertCurrent(incident, version);
   assertNotClosed(incident);
 
   const severityChanged = changes.severity && changes.severity !== incident.severity;
-  // Without this, a SEV1 could be downgraded after the fact to skip its postmortem.
+  // Severity is part of the record once resolved; the postmortem decision is
+  // made from peakSeverity, which only ever moves towards more severe.
   if (severityChanged && incident.status === 'resolved') {
     throw ruleViolation('SEVERITY_LOCKED', 'Severity cannot change once an incident is resolved');
   }
 
-  const updated = await casUpdate(incident, version, changes);
+  const set = { ...changes };
+  if (severityChanged) {
+    set.peakSeverity = moreSevere(incident.peakSeverity ?? incident.severity, changes.severity);
+  }
+  const updated = await casUpdate(incident, version, set);
 
   if (severityChanged) {
     await record(updated, user, 'severity_changed', {
@@ -119,6 +132,7 @@ export async function updateIncident(id, { version, ...changes }, user) {
 
 export async function takeCommand(id, { version }, user) {
   const incident = await loadIncident(id);
+  assertCurrent(incident, version);
   assertNotClosed(incident);
   if (incident.commander?.equals(user._id)) {
     throw ruleViolation('ALREADY_COMMANDER', 'You are already the incident commander');
@@ -134,6 +148,7 @@ export async function takeCommand(id, { version }, user) {
 
 export async function transition(id, { to, note, version }, user) {
   const incident = await loadIncident(id);
+  assertCurrent(incident, version);
   const check = checkTransition(incident, to);
   if (!check.ok) throw ruleViolation(check.code, check.message);
 
@@ -162,6 +177,7 @@ export async function addNote(id, { body }, user) {
 
 export async function savePostmortem(id, { version, ...postmortem }, user) {
   const incident = await loadIncident(id);
+  assertCurrent(incident, version);
   if (incident.status !== 'resolved') {
     throw ruleViolation(
       'POSTMORTEM_NOT_ALLOWED',
@@ -192,7 +208,18 @@ export async function getStats({ days = 30 } = {}) {
           { $group: { _id: '$severity', count: { $sum: 1 } } },
         ],
         awaitingPostmortem: [
-          { $match: { status: 'resolved', severity: { $in: POSTMORTEM_REQUIRED } } },
+          {
+            $match: {
+              status: 'resolved',
+              peakSeverity: { $in: POSTMORTEM_REQUIRED },
+              // Text is trimmed by validation, so "complete" means both fields non-empty.
+              $or: [
+                { postmortem: null },
+                { 'postmortem.summary': { $in: ['', null] } },
+                { 'postmortem.rootCause': { $in: ['', null] } },
+              ],
+            },
+          },
           { $count: 'count' },
         ],
         recent: [

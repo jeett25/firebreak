@@ -27,6 +27,8 @@ const incidentSchema = new mongoose.Schema(
     title: { type: String, required: true, trim: true },
     description: { type: String, default: '' },
     severity: { type: String, enum: SEVERITIES, required: true },
+    // Worst severity the incident has had; decides whether a postmortem is required.
+    peakSeverity: { type: String, enum: SEVERITIES, required: true },
     status: { type: String, enum: STATUSES, default: 'investigating' },
     services: { type: [String], default: [] },
     reportedBy: { type: ObjectId, ref: 'User', required: true },

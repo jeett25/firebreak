@@ -51,6 +51,7 @@ function incident({
     title,
     description,
     severity,
+    peakSeverity: severity,
     services,
     status: 'investigating',
     reportedBy: reporter._id,

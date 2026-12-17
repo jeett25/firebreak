@@ -122,6 +122,23 @@ describe('workflow rules', () => {
     expect(res.body.error.code).toBe('SEVERITY_LOCKED');
   });
 
+  it('keeps the postmortem requirement when a SEV1 is downgraded before resolving', async () => {
+    const agent = await signIn('responder');
+    let inc = await command(agent, await openIncident(agent, { severity: 'SEV1' }));
+    for (const s of ['identified', 'monitoring']) inc = await move(agent, inc, s);
+
+    const res = await agent
+      .patch(`/api/incidents/${inc.id}`)
+      .send({ severity: 'SEV4', version: inc.version })
+      .expect(200);
+    inc = res.body.incident;
+    expect(inc).toMatchObject({ severity: 'SEV4', peakSeverity: 'SEV1' });
+
+    inc = await move(agent, inc, 'resolved');
+    const close = await move(agent, inc, 'closed', 422);
+    expect(close.error.code).toBe('POSTMORTEM_REQUIRED');
+  });
+
   it('makes closed incidents read-only', async () => {
     const agent = await signIn('responder');
     let inc = await command(agent, await openIncident(agent, { severity: 'SEV4' }));
@@ -154,6 +171,17 @@ describe('concurrent edits', () => {
 
     const { body } = await alice.get(`/api/incidents/${inc.id}`);
     expect(body.incident).toMatchObject({ severity: 'SEV1', version: 1 });
+  });
+
+  it('reports a stale request as 409 even when the newer state would also break a rule', async () => {
+    const alice = await signIn('responder', 'Alice');
+    const bob = await signIn('responder', 'Bob');
+    const inc = await command(alice, await openIncident(alice));
+
+    await move(alice, inc, 'identified');
+    // Bob still sees "investigating" and makes the same move with the old version.
+    const res = await move(bob, inc, 'identified', 409);
+    expect(res.error.code).toBe('VERSION_CONFLICT');
   });
 
   it('lets exactly one of two simultaneous transitions win', async () => {
@@ -253,6 +281,13 @@ describe('list, search and stats', () => {
     expect(body.awaitingPostmortem).toBe(1);
     expect(body.incidentsInWindow).toBe(2);
     expect(body.mttrMs).toBeGreaterThanOrEqual(0);
+
+    await agent
+      .put(`/api/incidents/${inc.id}/postmortem`)
+      .send({ summary: 'Timed out', rootCause: 'Pool exhausted', version: inc.version })
+      .expect(200);
+    const after = await agent.get('/api/stats').expect(200);
+    expect(after.body.awaitingPostmortem).toBe(0);
   });
 });
 
