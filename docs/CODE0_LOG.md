@@ -43,6 +43,8 @@ the error handler. It cited a file and line for each step.
   incident commander. That was intentional (an absent commander must not block
   the response), but the reason wasn't written down anywhere.
 
+Screenshots: [question](screenshots/code0-1-chat-question.png), [answer](screenshots/code0-1-chat-answer.png)
+
 **Outcome:** No code changes. I recorded the "any responder can act" rule as a
 design decision in the README, and wrote the known-limitations section the
 comment refers to.
@@ -83,6 +85,8 @@ minutes in total.
 - Code0 pointed out that `isPostmortemComplete({ summary: 5 })` throws a
   `TypeError`. Rather than leave it, I changed the function to check that both
   fields are non-empty strings, and added a test for non-string fields.
+
+Screenshots: [hand-off to Test Writer](screenshots/code0-2-test-writer-handoff.png), [result](screenshots/code0-2-test-writer-result.png)
 
 **Outcome:** The shared rules have their own test suite, run by the root
 `npm test` and by CI. One small hardening fix went into `isPostmortemComplete`.
@@ -142,6 +146,8 @@ suite. I also checked its "ruled out" list (mass assignment through `$set`, an
 empty `$set`, `transition` not calling `assertNotClosed`), and its reasoning
 holds for each.
 
+Screenshots: [Bug Hunter reading the code](screenshots/code0-3-bug-hunter-running.png), [findings](screenshots/code0-3-bug-hunter-findings.png)
+
 **Outcome:** Two real bugs fixed with regression tests, and two limitations
 documented honestly. This was the most valuable Code0 session in the project.
 
@@ -175,6 +181,8 @@ postmortem" count included incidents that already had a complete postmortem.
   resolved SEV1/SEV2. I narrowed it to incidents without a complete postmortem
   and extended the stats test to cover the count dropping to zero once a
   postmortem is saved.
+
+Screenshot: [result](screenshots/code0-4-statsbar-result.png)
 
 **Outcome:** New `StatsBar` component on the incidents page, plus a server fix
 for a metric that would have shown the wrong number on the dashboard.
@@ -210,5 +218,38 @@ list against the code. Its claims that Zod strips unknown keys (so the role
 can't be forged at registration) and that Express 5 forwards async errors are
 both correct.
 
+Screenshot: [security review](screenshots/code0-5-security-review.png)
+
 **Outcome:** Six fixes in one commit. Three items are documented as
 deliberate trade-offs or known limitations instead of being quietly ignored.
+
+## 6. Checking the architecture against the code graph (Code Graph)
+
+**Goal:** I wanted an architecture picture for the README. More importantly, I
+wanted to check that the dependencies really point the way I designed them:
+`shared` used by both sides and depending on neither, and the server layered
+routes → middleware → controllers → services → models.
+
+**What I did:** After pushing the repository to GitHub (Code0 needs a remote
+before a repo can join the team graph), I let Code0 index it and opened the
+Graph tab in module view.
+
+**What I verified myself:**
+
+- `shared/src` sits between the two clusters. The arrows come from both server
+  (`routes`, `services`, `models`) and client (`components`, `pages`) into
+  `shared`, and none leave it. That matches the imports: the schemas are used
+  by routes and forms, the rules by services and the actions panel, and the
+  enums by models.
+- `client/src/api` has no edge to `shared`, which is correct: the API hooks only
+  move data and don't apply rules.
+- `scripts` points at `models`, `services`, `config` and `lib`. That's the seed
+  script, which reuses `hashPassword` from the auth service instead of
+  duplicating it.
+- The client and server clusters are connected only through `shared`, so
+  nothing in the client imports server code.
+
+Screenshot: [module graph](screenshots/code0-graph.png)
+
+**Outcome:** The graph confirmed the intended dependency direction, and it's
+the architecture image in the README.

@@ -101,3 +101,7 @@ mattered.
     finding was "Medium (confirmed)", but it only applies behind a proxy, and
     locally there isn't one. A "depends on deployment" tag would help someone
     triaging a long report.
+21. **Good: the module graph was readable on the first try.** The legend,
+    colour per top-level folder and "arrow points at what is depended on" made
+    the dependency direction clear without any setup. The only setup cost was
+    pushing to a remote first (see item 9).
