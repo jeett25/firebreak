@@ -6,11 +6,11 @@ export default [
   { ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**'] },
   js.configs.recommended,
   {
-    files: ['server/**/*.js', 'shared/**/*.js', '*.js'],
+    files: ['apps/sevline-api/**/*.js', 'packages/**/*.js', '*.js'],
     languageOptions: { globals: globals.node },
   },
   {
-    files: ['client/**/*.{js,jsx}'],
+    files: ['apps/sevline-web/**/*.{js,jsx}'],
     languageOptions: {
       globals: globals.browser,
       parserOptions: { ecmaFeatures: { jsx: true } },

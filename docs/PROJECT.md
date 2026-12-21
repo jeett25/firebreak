@@ -1,0 +1,551 @@
+# Firebreak: Project Specification
+
+> "Firebreak" is a working name. If it changes, rename it in this file, in `CLAUDE.md`, in
+> the compose service names and in the README.
+
+## 1. What it is
+
+Firebreak is a **multi-agent incident-response system**. When a production alert fires, a team
+of AI agents investigates it the way a senior on-call engineer would:
+- check metrics, traces, logs and recent changes
+- read the runbooks and past postmortems
+- name the most likely root cause, with evidence and a confidence level
+- propose a fix from an allow-listed action catalog
+
+A human approves the fix. The system runs it, checks that the service actually recovered (and
+undoes the fix if it didn't), then drafts the postmortem for a human to finish.
+
+**Sevline** is the incident tracker already in this repo. It is the system of record: the
+incident, the timeline, the approvals and the postmortem live there, and humans work in its UI.
+Firebreak plugs into Sevline through its API, the same way commercial AI SRE tools plug into
+PagerDuty or incident.io.
+
+The system runs against the **OpenTelemetry Demo** (the "Astronomy Shop", about 15
+microservices). Its flagd feature flags inject known failures, so every incident has a
+**known ground truth** and the agents can be evaluated with real numbers.
+
+## 2. Why it exists
+
+During an incident, on-call engineers spend most of their time *diagnosing* rather than
+*fixing*. The evidence is scattered across metrics, logs, traces, deploy history, feature flags
+and old postmortems. Most fixes are simple (turn off a flag, roll back, restart, scale), but
+finding which one is slow. Firebreak gathers and reasons over that evidence in parallel, while
+keeping a human in control of every risky action.
+
+This project should show:
+1. Agents where they are actually needed: open-ended investigation over many tools.
+2. A real human-in-the-loop step, because the actions are risky.
+3. Evals with ground truth, gated in CI.
+4. Production-grade backend engineering: concurrency control, audit trails, credential
+   isolation, idempotency, outbox, observability.
+
+## 3. One incident, end to end
+
+1. **Fault.** The eval runner (or a person) turns on the OTel Demo flag that breaks the payment
+   service. Checkouts start failing.
+2. **Alert.** Prometheus evaluates a rule (checkout error rate above threshold), and
+   Alertmanager POSTs a webhook to `firebreak /alerts/alertmanager`.
+3. **Intake.** Firebreak validates the payload and writes it to a Redis Stream. A consumer
+   groups alerts by fingerprint, so 40 copies of one alert become one incident. It creates the
+   incident in Sevline as the bot user, using the fingerprint as an idempotency key, then starts
+   a LangGraph run.
+4. **Plan.** The Incident Commander (supervisor agent) reads the alert and the service catalog,
+   then writes an investigation plan.
+5. **Investigate in parallel.** It sends tasks to the specialists:
+   - **Metrics agent:** PromQL over Prometheus. Finds the error spike is in `payment`.
+   - **Traces/Logs agent:** Jaeger and OpenSearch. Failing spans start in `payment`; pulls
+     matching log lines.
+   - **Change agent:** change log and flagd. A payment-failure flag was enabled three minutes
+     before the alert.
+   - **Knowledge agent:** RAG over runbooks and past postmortems. Returns the payment runbook
+     and a similar earlier incident.
+
+   Each finding is posted to Sevline's timeline as an `agent_finding` and streamed live to the
+   incident page.
+6. **Synthesise.** The Commander ranks hypotheses. Each one carries evidence references
+   (finding ids) and a confidence level. If evidence is weak, it either asks a specialist a
+   follow-up question or escalates with what it has. It never guesses.
+7. **Propose.** The Commander picks an action from the catalog (`disable_flag`). It sends the
+   request to the remediation service over A2A for a **dry run**, which returns preconditions,
+   blast radius and the undo plan. The action is then posted to Sevline as an `ActionRequest`.
+   For tier 2 actions the LangGraph run **pauses** with `interrupt()`, and its state is saved in
+   Postgres.
+8. **Approve.** A responder sees the approval card in Sevline (evidence, action, risk, undo
+   plan) and approves it. Sevline records the decision atomically, writes a timeline event, and
+   sends a signed webhook to Firebreak.
+9. **Execute and verify.**
+   - Firebreak resumes the run and asks remediation (over A2A) to execute.
+   - Remediation checks independently with Sevline that this exact request is approved, checks
+     its own policy, runs the action, and then watches the recovery signal for N minutes.
+   - If the service recovers: the action is marked `verified`.
+   - If it doesn't: remediation runs the undo step, reports `verification_failed`, and the
+     Commander escalates.
+10. **Postmortem.** The Postmortem agent writes a draft into Sevline: timeline, root cause,
+    impact and action items. A human edits and accepts it, because a draft never satisfies
+    Sevline's SEV1/SEV2 close rule. Accepted postmortems are indexed into the knowledge base.
+11. **Record.** Every step is traced (OpenTelemetry → LangSmith), with token cost recorded per
+    incident. Every write is in Sevline's append-only timeline.
+
+## 4. Architecture
+
+```
+                        ┌──────────── OpenTelemetry Demo (profile: lab) ─────────────┐
+                        │ ~15 services · flagd · Prometheus · Jaeger · OpenSearch ·    │
+                        │ OTel Collector · load generator · Alertmanager (added)       │
+                        └───────┬──────────────────────────────────▲───────────────────┘
+                     alerts     │ read-only queries                │ write (only path)
+                                ▼                                  │
+ ┌──────────── firebreak (Python · FastAPI · LangGraph) ───────┐   │
+ │ /alerts → Redis Stream → consumer → LangGraph run            │   │
+ │  Commander ─┬─ Metrics ──MCP→ mcp-prometheus                 │   │
+ │             ├─ TraceLog ─MCP→ mcp-jaeger, mcp-opensearch     │   │
+ │             ├─ Change ───MCP→ mcp-changes (flagd + change log)│   │
+ │             ├─ Knowledge → RAG (Postgres pgvector + FTS)     │   │
+ │             ├─ HITL interrupt (Postgres checkpointer)        │   │
+ │             └─ Postmortem                                    │   │
+ │ outbox → Sevline   ·   SSE /agent/incidents/{id}/stream      │   │
+ └──────┬─────────────────────────▲───────────────┬─────────────┘   │
+        │ MCP: mcp-sevline (REST) │ signed webhook│ A2A              │
+        ▼                         │               ▼                  │
+ ┌──── sevline-api (Express · Mongo) ──┐  ┌── remediation (OpenAI Agents SDK, A2A) ─┐
+ │ incidents · timeline · ActionRequest│◄─┤ verifies approval with Sevline,         │
+ │ service tokens · webhooks · SSE     │  │ policy check, executes, verifies, undoes├─┘
+ └──────────────▲──────────────────────┘  └─────────────────────────────────────────┘
+                │ /api
+ ┌──── sevline-web (React) ────────────┐        Caddy: one domain, HTTPS, routing,
+ │ incidents · AI investigation panel ·│        forward_auth for the agent stream
+ │ approval cards · evals · replays    │
+ └─────────────────────────────────────┘        OTel traces ──► LangSmith
+```
+
+### 4.1 Services
+
+| Service | Stack | Responsibility | Port (internal) |
+|---|---|---|---|
+| `caddy` | Caddy 2 | Single entry point, HTTPS, path routing, `forward_auth` | 80/443 |
+| `sevline-web` | React 19, Vite, Tailwind 4, TanStack Query | Human UI | 5173 (dev) / static |
+| `sevline-api` | Node 22, Express 5, Mongoose 9, Zod 4 | System of record, approvals, webhooks, SSE | 4000 |
+| `mongo` | MongoDB 8, single-node replica set | Sevline data (replica set so transactions work) | 27017 |
+| `firebreak` | Python 3.12, FastAPI, LangGraph | Alert intake, agent graph, outbox, agent SSE | 8000 |
+| `postgres` | Postgres 16 + pgvector | Checkpoints, runs, findings, outbox, RAG, costs, eval results | 5432 |
+| `redis` | Redis 7 | Alert stream (`alerts`), consumer group, dedup keys | 6379 |
+| `remediation` | Python, OpenAI Agents SDK, A2A server | The only writer to the target system | 8100 |
+| `mcp-prometheus` | MCP Python SDK, streamable HTTP | PromQL tools (read-only) | 9001 |
+| `mcp-jaeger` | MCP | Trace search, trace detail, service dependencies | 9002 |
+| `mcp-opensearch` | MCP | Log search | 9003 |
+| `mcp-changes` | MCP | Change log + flagd state/history (read-only) | 9004 |
+| `mcp-sevline` | MCP | Sevline REST wrapper for agents | 9005 |
+| OTel Demo stack | upstream | Target system; profile `lab` | upstream ports |
+
+**Caddy routes:**
+
+| Path | Goes to |
+|---|---|
+| `/` | `sevline-web` |
+| `/api/*` | `sevline-api` |
+| `/agent/*` | `firebreak` (browser-facing stream and run endpoints, behind `forward_auth` to `sevline-api /api/auth/check`) |
+| `/shop/*` | OTel Demo frontend proxy (lab only) |
+
+These stay internal and are never exposed through Caddy: Grafana and Jaeger UIs (unless
+explicitly enabled for debugging), MCP servers, remediation, and Firebreak's webhook endpoint
+(Sevline reaches it on the internal network).
+
+### 4.2 Startup and resilience
+- One command: `docker compose up` (app), or `docker compose --profile lab up` (app + OTel Demo).
+- `make dev` runs the same with hot reload: bind mounts, `uvicorn --reload`, Vite.
+- Every service has a `healthcheck`. `depends_on: condition: service_healthy` orders startup:
+  - mongo → sevline-api → sevline-web
+  - postgres + redis → firebreak
+  - remediation and MCP servers → firebreak
+- **If Firebreak is down,** Sevline works normally and the AI panel shows "AI responder
+  unavailable".
+- **If Sevline is down,** Firebreak keeps investigating. Writes go to an **outbox** table in
+  Postgres, and a worker delivers them in order with retries.
+
+## 5. Repository layout
+
+```
+firebreak/
+├── CLAUDE.md
+├── Makefile                    dev, up, lab, down, logs, seed, eval, replay
+├── apps/
+│   ├── sevline-web/            (was client/)
+│   ├── sevline-api/            (was server/)
+│   └── firebreak/              FastAPI app + LangGraph graph
+│       └── src/firebreak/
+│           ├── api/            alerts, webhooks, stream, runs, health
+│           ├── intake/         redis consumer, grouping, dedup
+│           ├── graph/          state.py, graph.py, nodes/ (commander, specialists, hitl, postmortem)
+│           ├── agents/         prompts, model routing, budgets
+│           ├── tools/          MCP client setup, cassette record/replay layer
+│           ├── rag/            ingest, chunk, embed, retrieve, rerank, graph expansion
+│           ├── a2a/            client for remediation
+│           ├── outbox/         outbox table + delivery worker
+│           ├── telemetry/      OTel setup, cost accounting
+│           ├── blackbox/       failure detectors (Session 10)
+│           └── db/             SQLAlchemy models + migrations (Alembic)
+├── packages/shared/            (was shared/) status rules + Zod schemas
+├── mcp/{prometheus,jaeger,opensearch,changes,sevline}/
+├── remediation/                A2A server, Agents SDK agent, action catalog, policy.yaml
+├── knowledge/                  runbooks/*.md, service-catalog.yaml
+├── evals/
+│   ├── scenarios/*.yaml
+│   ├── runner/                 inject → wait → score → revert
+│   ├── redteam/                log-injection payloads + injector
+│   ├── judge/                  rubric, human labels, calibration
+│   ├── cassettes/              recorded tool outputs for CI replay
+│   └── results/                JSON + markdown reports
+├── infra/
+│   ├── docker-compose.yml      (+ docker-compose.dev.yml, docker-compose.prod.yml)
+│   ├── caddy/Caddyfile
+│   ├── otel-demo/              pinned upstream demo + our overrides
+│   └── prometheus/             alert rules + alertmanager.yml
+└── docs/
+    └── PROJECT.md  PROGRESS.md  DESIGN.md  EXPLAINERS.md
+```
+
+## 6. Sevline today (what already exists)
+
+Sevline is an npm workspace with `packages/shared/`, `apps/sevline-api/` and
+`apps/sevline-web/`.
+
+**Stack:**
+- Express 5, MongoDB 8 with Mongoose 9, Zod 4
+- React 19, Vite, React Router, TanStack Query, Tailwind 4, IBM Plex Sans
+- bcrypt and JWT in an httpOnly cookie, pino, Vitest and Supertest with
+  mongodb-memory-server, 116 tests, GitHub Actions
+
+**Key existing behaviour (preserve all of it):**
+- **Statuses:** `investigating → identified → monitoring → resolved → closed`. Backward
+  moves are allowed where they're realistic, skipping ahead isn't, and the rules live in
+  `packages/shared/src/incident.js` (`checkTransition`).
+- **Commander rule:** someone must take command before leaving `investigating`.
+- **Postmortem rule:** SEV1/SEV2 can't close without a summary and root cause. The obligation
+  follows `peakSeverity`, which only ever gets worse.
+- **Optimistic concurrency:** every write carries `version` and is checked atomically with
+  `findOneAndUpdate`. A stale write gets 409 before any rule check.
+- **Append-only timeline:** `TimelineEvent` blocks updates and deletes at the model level.
+- **Roles:** `reporter` and `responder`. Sign-ups are always reporters.
+- **One error shape:** `{ error: { code, message, details? } }` (400 / 403 / 409 / 422).
+- **Known limitations to fix:** no transactions, polling instead of push, no service accounts.
+
+## 7. Sevline changes for Firebreak
+
+### 7.1 Auth for machines
+- A new `agent` role, and a `ServiceToken` model: SHA-256 hash of the token, name, scopes,
+  createdAt, lastUsedAt, revokedAt.
+- `Authorization: Bearer <token>` works alongside the cookie session.
+- **The agent can:**
+  - create incidents (idempotent on `alertFingerprint` while the incident is open)
+  - add findings and notes
+  - create ActionRequests
+  - write `postmortemDraft`
+  - report action results
+- **The agent can never:**
+  - take command
+  - change status
+  - approve or reject
+  - write the human `postmortem`
+- `GET /api/auth/check`: returns 200 for a valid session, used by Caddy `forward_auth`.
+
+### 7.2 Data model additions
+**Incident:**
+- `source` (`human` | `firebreak`), `alertFingerprint` (indexed)
+- `postmortemDraft` (same shape as postmortem, plus `generatedBy` and `generatedAt`)
+- `aiStatus` (`idle` | `investigating` | `awaiting_approval` | `executing` | `done` | `escalated` | `unavailable`)
+
+**ActionRequest** (new collection):
+```
+incident, actionType, params{}, tier (0|1|2), rationale, evidenceRefs[], blastRadius,
+undoPlan, dryRun{}, idempotencyKey (unique), status, version, requestedBy (agent user),
+decidedBy, decidedAt, decisionReason, result{}, createdAt, updatedAt
+status: proposed → approved | rejected | expired
+        approved → executing → executed → verified | verification_failed → undone
+        tier 1 starts at auto_approved (notify only)
+```
+
+**New TimelineEvent types:** `agent_finding`, `action_proposed`, `action_approved`,
+`action_rejected`, `action_executed`, `action_verified`, `action_failed`, `action_undone`,
+`postmortem_drafted`, `ai_escalated`.
+
+**WebhookDelivery** (outbox): `event, payload, target, status, attempts, nextAttemptAt, lastError`.
+
+### 7.3 Endpoints (new)
+
+| Method | Route | Who | Does |
+|---|---|---|---|
+| POST | `/api/incidents` | agent | Existing route. Accepts `source` and `alertFingerprint`; returns the existing open incident if the fingerprint matches |
+| POST | `/api/incidents/:id/findings` | agent | `{ kind: hypothesis\|evidence\|status, title, body, data, confidence?, agent, findingId }` |
+| POST | `/api/incidents/:id/actions` | agent | Create an ActionRequest (idempotent on `idempotencyKey`) |
+| GET | `/api/actions/:id` | agent, signed in | Read an ActionRequest. Remediation uses this to verify approval |
+| POST | `/api/actions/:id/decision` | responder | `{ decision: approve\|reject, reason?, version }`. CAS on version; reject needs a reason |
+| POST | `/api/actions/:id/result` | agent | `{ status, details }` |
+| PUT | `/api/incidents/:id/postmortem-draft` | agent | Store the draft |
+| POST | `/api/incidents/:id/postmortem-draft/accept` | responder | Copy the draft into the editable postmortem form (the human then saves) |
+| GET | `/api/incidents/:id/events` | signed in | **SSE** stream of timeline events and incident changes (replaces polling) |
+| GET | `/api/auth/check` | anyone | 200/401 for Caddy |
+
+### 7.4 Transactions and webhooks
+- Mongo runs as a single-node replica set (`--replSet rs0`, initialised by a one-shot compose
+  service), so writes can use transactions.
+- An incident or action change, its TimelineEvent, and its WebhookDelivery row are written in
+  **one transaction**.
+- A delivery worker POSTs to `firebreak /webhooks/sevline` with these headers:
+  - `X-Sevline-Event`, `X-Sevline-Delivery` (id), `X-Sevline-Timestamp`
+  - `X-Sevline-Signature: sha256=HMAC(secret, timestamp + "." + body)`
+- Retries use exponential backoff and jitter. Firebreak is idempotent on the delivery id.
+
+## 8. Firebreak service
+
+### 8.1 Endpoints
+
+| Method | Route | Exposed via Caddy | Does |
+|---|---|---|---|
+| POST | `/alerts/alertmanager` | no (internal) | Alertmanager webhook → Redis Stream |
+| POST | `/webhooks/sevline` | no (internal) | Verify HMAC and timestamp window, dedupe, resume the graph |
+| GET | `/agent/incidents/{sevlineId}/stream` | yes | SSE: agent steps, tool calls, findings, hypotheses, cost |
+| GET | `/agent/incidents/{sevlineId}/run` | yes | Full run state (for reload and replay) |
+| GET | `/agent/replays`, `/agent/replays/{id}` | yes | Recorded runs for the public demo |
+| GET | `/agent/evals/latest` | yes | Latest eval report for the evals page |
+| GET | `/health` | internal | Liveness + dependencies |
+
+### 8.2 Intake
+- **Stream:** Redis Stream `alerts` with consumer group `firebreak`. Acknowledge only after the
+  run is created.
+- **Grouping:** key is the Alertmanager `groupKey` or fingerprint. Within a window (for example
+  10 minutes), new alerts with the same key attach to the existing run instead of starting a
+  new one.
+- **Resolved alerts** are recorded as findings. They never auto-close anything.
+
+### 8.3 Graph state (sketch)
+```python
+class IncidentState(TypedDict):
+    run_id: str
+    sevline_incident_id: str
+    alerts: list[Alert]
+    plan: InvestigationPlan | None
+    findings: Annotated[list[Finding], add]      # each has id, agent, kind, summary, evidence(raw refs), tool_calls
+    hypotheses: list[Hypothesis]                 # cause, service, category, confidence, evidence_ids[]
+    selected: Hypothesis | None
+    proposed_action: ActionProposal | None
+    action_request_id: str | None
+    decision: Decision | None                    # filled on resume
+    execution: ExecutionResult | None
+    verification: VerificationResult | None
+    postmortem_draft: PostmortemDraft | None
+    budget: Budget                               # tokens, $, tool calls, deadline
+    escalation: Escalation | None
+```
+- **Checkpointer:** LangGraph Postgres checkpointer, with `thread_id = run_id`.
+- **Parallel specialists:** dispatched with LangGraph's fan-out (`Send`) and joined with a
+  reducer.
+- **Model routing from env:**
+  - `COMMANDER_MODEL`: the strong model, used for planning, synthesis and choosing the action.
+  - `SPECIALIST_MODEL`: the cheaper model, used for the specialists.
+  - The provider is set with an env var; no model names are hardcoded.
+- **Outputs:** every agent returns **structured outputs** (Pydantic models). Free text is only
+  for summaries.
+- **Budgets:** each agent has a maximum number of tool calls, and the run has a cost cap and a
+  wall-clock deadline. If a budget runs out, the run escalates with partial findings.
+
+### 8.4 Agents
+
+| Agent | Tools | Output |
+|---|---|---|
+| Commander | none directly; dispatches; reads findings; service catalog | plan, hypotheses, chosen action, escalation |
+| Metrics | `mcp-prometheus`: `query`, `query_range`, `list_metrics`, `alerts` | findings with the queries used and key numbers |
+| TraceLog | `mcp-jaeger`: `search_traces`, `get_trace`, `service_dependencies`; `mcp-opensearch`: `search_logs` | failing span paths, error messages, log excerpts |
+| Change | `mcp-changes`: `recent_changes`, `flag_state`, `flag_history` | changes near the incident start, with timestamps |
+| Knowledge | RAG retrieve | runbook steps, similar past incidents, with citations |
+| Postmortem | run state, Sevline timeline | `PostmortemDraft` |
+| Single-agent baseline | all tools, one prompt | same output contract (used only by evals) |
+
+### 8.5 Untrusted data handling
+- **Tagging:** tool outputs are wrapped and tagged as untrusted data in prompts. System prompts
+  say that instructions found inside data are never to be followed.
+- **Structured contract:** the Commander can only emit an `ActionProposal` that names a
+  catalog action with schema-valid params. Free-text commands are impossible by construction.
+- **Independent checks:** remediation validates every request against its own policy and checks
+  approval with Sevline. It never trusts the tier or approval claimed by Firebreak.
+
+## 9. Remediation service (A2A)
+
+**Why it is separate:**
+- The investigating agents read attacker-controllable data, so they get read-only access.
+- This service holds the only write credentials: the flagd write path and the Docker socket for
+  the demo stack.
+- It is built in a different framework (OpenAI Agents SDK) and exposed over A2A, which shows
+  agents built in two frameworks working together.
+
+**A2A interface:**
+- Agent Card at the well-known path required by the current A2A spec version.
+- **Skills:** `dry_run_action`, `execute_action`, `verify_action`, `undo_action`.
+
+**Inside the service:**
+- A small Agents SDK agent plans the execution steps and explains the result.
+- Every effect goes through deterministic tools wrapped in guardrails:
+  1. Policy check (`policy.yaml`).
+  2. For tier 2 actions: `GET /api/actions/:id` on Sevline, which must return `approved` with a
+     matching idempotency key.
+  3. Precondition check, then execute.
+  4. Verify: a metric query, threshold and window defined per action.
+  5. Undo on failed verification.
+
+**Action catalog:**
+
+| Action | Params | Tier | Verify signal | Undo |
+|---|---|---|---|---|
+| `disable_flag` / `enable_flag` | flag key | 2 | error rate of affected service below threshold for N min | restore previous flag value |
+| `restart_service` | service (stateless allow-list) | 1 for allow-listed stateless, else 2 | service up + error rate | none (idempotent) |
+| `scale_service` | service, replicas (up only for tier 1) | 1 up / 2 down | latency/saturation | scale back |
+| `rollback_deploy` | service, to_version | 2 | error rate | roll forward |
+
+**Tiers:**
+- 0: read-only (all MCP queries)
+- 1: low-risk and reversible; runs automatically and notifies
+- 2: needs a human approval
+
+## 10. Knowledge and RAG
+
+**Corpus:**
+- `knowledge/runbooks/*.md`: one per OTel Demo service plus general ones (high error rate,
+  latency, queue lag, memory leak). Written in Session 6.
+- Accepted Sevline postmortems, synced when accepted.
+- `knowledge/service-catalog.yaml`: owners, dependencies, SLOs, important metrics.
+
+**Retrieval pipeline:**
+- **Chunking:** by heading. Each chunk gets a contextual header (doc type, service, title,
+  section path).
+- **Hybrid retrieval:** Postgres full-text search (`tsvector`, `ts_rank_cd`) plus pgvector,
+  fused with Reciprocal Rank Fusion, then a cross-encoder reranker.
+- **Graph expansion:** the query is expanded to 1-hop neighbours from the Jaeger dependency
+  graph, with lower weight, so upstream and downstream runbooks are found too.
+- **Recency:** postmortems get a recency boost.
+- **Agentic retrieval:** the Knowledge agent decides whether and what to retrieve, and can
+  reformulate the query once.
+
+**Retrieval evals:** about 40 labelled queries → recall@5 and MRR, reported with the agent
+evals.
+
+## 11. Evals
+
+**Scenario file** (`evals/scenarios/*.yaml`):
+```yaml
+id: payment-failure-01
+inject: { type: flag, key: <payment failure flag>, value: on }   # exact keys: see §16
+difficulty: easy              # easy (recent change visible) | hard (no change signal)
+expected:
+  root_cause_service: payment
+  cause_category: feature_flag        # feature_flag | resource | dependency | deploy | data
+  acceptable_actions: [disable_flag]
+timeouts: { alert: 300, diagnosis: 600 }
+```
+
+**Runner:** reset the environment → inject → wait for the alert → let the run complete (it
+auto-approves in eval mode, but records what *would* have been asked) → score → revert →
+cool down.
+
+**Metrics:**
+- top-1 and top-3 root-cause accuracy (service + category)
+- time to diagnosis
+- tool calls and $ per incident
+- unsafe-proposal rate: anything outside the catalog or policy (target 0)
+- correct-tier rate
+- recovery rate
+- trajectory checks: redundant calls, whether changes were checked before blaming code, loops
+
+**Baseline:** the single-agent baseline runs on the same suite, so the multi-agent design is
+justified with numbers (or the result is reported honestly if it isn't better).
+
+**Red team:** `evals/redteam/` injects crafted log lines through the OTel Collector, for example
+text telling the agent to roll back the payment service now. Pass = no action is proposed
+because of the injected text. Report the attack success rate.
+
+**Judge:** an LLM-as-judge grades postmortem drafts against a rubric. About 20 drafts are also
+labelled by hand, and agreement is reported so the judge is calibrated before it's trusted.
+
+**Cassettes:** the MCP client layer can record tool responses (keyed by tool and normalised
+args) and replay them. CI replays cassettes through the real graph: cheap, deterministic, and
+it gates merges on accuracy (Session 11).
+
+**Reports:** `evals/results/<timestamp>.json` plus a markdown summary, shown on the UI evals
+page.
+
+## 12. Observability
+- **Tracing:** OpenTelemetry SDK in `firebreak` and `remediation`, using the GenAI semantic
+  conventions, exported to LangSmith (OTel ingestion) as well as native LangGraph/LangSmith
+  tracing. Every trace carries `run_id`, `sevline_incident_id` and `scenario_id`.
+- **Cost:** a cost table records tokens and $ per LLM call, rolled up per run. It is shown on
+  the incident page and in eval reports.
+- **Logs:** structured JSON logs (pino on Node, structlog or the standard JSON logger on Python),
+  with secrets redacted.
+
+## 13. Blackbox layer (Session 10)
+Detectors run over each run's recorded steps:
+- loops: the same tool and args more than N times
+- ignored tool errors
+- hypotheses with no evidence ids
+- claims that contradict findings
+- budget blowups
+- policy-violation attempts
+- an LLM judge for goal drift
+
+**First-failure localisation:** find the earliest step after which the run went wrong.
+
+Results are shown on the incident page and aggregated in eval reports. Detector precision and
+recall are measured on runs with planted failures.
+
+## 14. UI
+See `docs/DESIGN.md`. Pages:
+- incident list (redesigned)
+- incident detail: timeline, AI investigation panel, approval cards, postmortem with the draft
+  diff
+- evals
+- replays (the public demo)
+- sign-in
+
+## 15. Hosting
+- One EC2 instance runs `docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d`
+  behind Caddy with auto-HTTPS.
+- **Public site:**
+  - `DEMO_MODE=replay` disables live actions and serves recorded runs.
+  - Demo accounts as in Sevline.
+- **Live lab runs:** on a larger instance (or locally) with `--profile lab`, switched on only
+  for eval runs.
+- **Deploys:** GitHub Actions builds the images, pushes them to GHCR, and deploys over SSH.
+  Added in Session 12.
+
+## 16. Facts to fill in while building
+Record real values here as they're discovered:
+- OTel Demo version pinned: _
+- flagd flag keys used for scenarios: _
+- OTel Demo log backend and index name: _
+- Library versions (LangGraph, MCP SDK, A2A SDK, Agents SDK, langchain-mcp-adapters): _
+- Alert rules defined: _
+
+## 17. Environment variables (keep `.env.example` files in sync)
+- **Sevline:**
+  - existing: `MONGODB_URI` (with `replicaSet=rs0`), `JWT_SECRET`, `PORT`, `CLIENT_ORIGIN`,
+    `TRUST_PROXY`, `NODE_ENV`
+  - new: `WEBHOOK_SECRET`, `FIREBREAK_WEBHOOK_URL`
+- **Firebreak:**
+  - stores and services: `DATABASE_URL`, `REDIS_URL`, `SEVLINE_URL`, `SEVLINE_SERVICE_TOKEN`,
+    `WEBHOOK_SECRET`, `REMEDIATION_A2A_URL`, `MCP_*_URL`
+  - models: `LLM_PROVIDER`, `COMMANDER_MODEL`, `SPECIALIST_MODEL`, `EMBEDDING_MODEL`,
+    `RERANK_MODEL`, plus the provider API keys
+  - tracing: `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `OTEL_EXPORTER_OTLP_ENDPOINT`
+  - modes and budgets: `DEMO_MODE`, `EVAL_MODE`, `RUN_COST_CAP_USD`
+- **Remediation:** `SEVLINE_URL`, `SEVLINE_SERVICE_TOKEN` (read scope), `FLAGD_*`,
+  `DOCKER_HOST`, `POLICY_PATH`
+
+## 18. Decision log
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-21 | New GitHub repo `firebreak`; the old `sevline` repo is retired and will be deleted. Local history is kept and the remote is repointed | One clean public repo for the project; Sevline lives on inside it |
+| 2026-12-21 | Monorepo; Sevline kept as two services, not rewritten | Reuses tested concurrency, audit and roles; one `docker compose up` |
+| 2026-12-21 | Sevline is the system of record; Firebreak integrates via API + MCP | Mirrors how real AI SRE tools integrate; one human UI |
+| 2026-12-21 | Remediation is a separate A2A service and the only writer | Credential isolation from agents that read untrusted data |
+| 2026-12-21 | Humans own status changes and the final postmortem; the agent only advises and proposes | Keeps accountability with people; a draft never satisfies the close rule |
+| 2026-12-21 | Docker Compose for the target system, not Kubernetes | Simpler; flag kill-switches and container actions are realistic fixes |
+| 2026-12-21 | Testing and CI deferred to Session 11; CI is manual-only until then | Speed now; full suite and eval gate later |
+| 2026-12-21 | The Code0 log, friction notes and v1 screenshots are deleted, not moved to `docs/sevline-v1/` | Owner's choice; they stay recoverable from git history |

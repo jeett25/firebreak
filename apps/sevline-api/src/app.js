@@ -13,7 +13,10 @@ import { apiLimiter } from './middleware/rateLimits.js';
 import { authRoutes } from './routes/authRoutes.js';
 import { incidentRoutes, statsRoutes } from './routes/incidentRoutes.js';
 
-const clientDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/dist');
+const clientDist = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../sevline-web/dist',
+);
 
 export function createApp() {
   const app = express();

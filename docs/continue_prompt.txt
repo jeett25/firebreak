@@ -1,0 +1,8 @@
+Continue building Firebreak. Read CLAUDE.md, then docs/PROGRESS.md (especially the last
+Session Log entry and Open issues), then only the parts of docs/PROJECT.md the next session
+needs (and docs/DESIGN.md if it touches the UI).
+
+Take the first session in PROGRESS.md that isn't finished. Tell me in a few lines what it
+builds and in what order, then build it, explaining each component before and after as
+CLAUDE.md describes. Check it actually runs. Before ending, update PROGRESS.md and
+EXPLAINERS.md, record any decisions in PROJECT.md, and commit (don't push).

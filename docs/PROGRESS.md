@@ -1,0 +1,187 @@
+# Progress
+
+Every session takes the first unfinished session below, does only its tasks, ticks them off,
+and adds a Session Log entry at the bottom. If a session can't finish, mark it 🟡 and write
+exactly where it stopped.
+
+Status: ⬜ not started · 🟡 in progress · ✅ done
+
+---
+
+## Session 0: Repo restructure ✅
+- [x] Point the folder at the new repo:
+  - Remove the old `origin` remote (the old Sevline repo is being deleted, and nothing goes
+    there).
+  - Ask me for the new `firebreak` repo URL and add it as `origin`.
+  - Keep the existing local commit history, so the Sevline work shows as the project's
+    starting point.
+  - Don't push until I say so.
+- [x] `git mv` to the new layout:
+  - `client/` → `apps/sevline-web/`
+  - `server/` → `apps/sevline-api/`
+  - `shared/` → `packages/shared/`
+- [x] ~~Move the Code0 docs and screenshots to `docs/sevline-v1/`.~~ Deleted instead (owner's
+      decision, see the Decision log). They remain in git history.
+- [x] Update npm workspaces, imports, scripts and the ESLint/Prettier paths. Sevline must still
+      run with `npm run dev` for both apps.
+- [x] Change `.github/workflows/ci.yml` to `on: workflow_dispatch` only (manual). Add a comment
+      saying it gets re-enabled in Session 11.
+- [x] Create empty folders with a `README.md` stating each folder's purpose: `apps/firebreak`,
+      `mcp/*`, `remediation`, `knowledge`, `evals`, `infra`.
+- [x] Add a `Makefile` with placeholder targets: `dev`, `up`, `lab`, `down`, `logs`, `seed`,
+      `eval`, `replay`.
+- [x] Replace the root README with a short "work in progress" README for Firebreak that links
+      to `docs/PROJECT.md`.
+
+## Session 1: Infrastructure ⬜
+- [ ] `infra/docker-compose.yml`:
+  - mongo as a single-node replica set, plus a one-shot init service
+  - postgres 16 with pgvector
+  - redis 7
+  - caddy
+  - sevline-api and sevline-web
+  - healthchecks and `depends_on: service_healthy` everywhere
+- [ ] `docker-compose.dev.yml` (bind mounts, hot reload) and `make dev` / `make up`.
+- [ ] Caddyfile with the routes from PROJECT.md §4.1.
+- [ ] OTel Demo pinned under `infra/otel-demo` behind profile `lab`:
+  - Trim services we don't need only if memory requires it, and note it here.
+  - Record the version, flag keys and log backend in PROJECT.md §16.
+- [ ] Prometheus alert rules (error rate and latency per key service) and Alertmanager with a
+      webhook receiver pointing at `firebreak:8000/alerts/alertmanager`.
+- [ ] Stub `firebreak` FastAPI with `/health` and an `/alerts/alertmanager` that logs payloads.
+      Prove that turning on a fault flag produces an alert at the stub.
+
+## Session 2: Sevline API for agents ⬜
+- [ ] Transactions: incident/action change + TimelineEvent + WebhookDelivery in one transaction.
+- [ ] `agent` role, `ServiceToken` model, bearer auth, a token-creation script, `/api/auth/check`.
+- [ ] Incident fields: `source`, `alertFingerprint` (idempotent create), `postmortemDraft`, `aiStatus`.
+- [ ] `ActionRequest` model and its endpoints (PROJECT.md §7.3), with CAS on the decision.
+- [ ] New timeline event types.
+- [ ] Webhook delivery worker (HMAC signing, retries with backoff and jitter).
+- [ ] SSE `/api/incidents/:id/events`. Keep polling as a fallback in the client for now.
+- [ ] Update `packages/shared` schemas and the role rules. Agent permission checks live in one
+      place.
+
+## Session 3: UI redesign, foundations ⬜ (read docs/DESIGN.md)
+- [ ] Design tokens (colour, type, spacing, radius, motion) and light/dark themes.
+- [ ] Base components: Button, Input, Select, Badge (severity/status), Table, Tabs, Dialog,
+      Tooltip, Toast, Skeleton, EmptyState, Kbd.
+- [ ] App shell: sidebar, top bar, command palette (⌘K), keyboard shortcuts.
+- [ ] Redesign the sign-in page and the incident list (dense table, filters in the URL, stats strip).
+- [ ] Performance setup: route-level code splitting and a bundle size check script.
+
+## Session 4: UI redesign, incident page ⬜ (read docs/DESIGN.md)
+- [ ] Incident detail layout: header, timeline, AI investigation panel, details rail.
+- [ ] Timeline on SSE, with agent events styled differently from human ones.
+- [ ] AI investigation panel against a **mock SSE stream** (fixture file), so it can be built
+      before the agents exist. It shows steps, tool calls (collapsible, with query and result
+      preview), findings, ranked hypotheses with evidence chips, and a cost meter.
+- [ ] Approval card: action, params, tier, rationale, evidence, blast radius, undo plan, dry-run
+      result. Approve has a confirm step for tier 2; reject needs a reason; 409 is handled.
+- [ ] Postmortem editor with "accept draft" and a diff between the draft and the human version.
+
+## Session 5: MCP servers ⬜
+- [ ] `mcp-prometheus`: `query`, `query_range`, `list_metrics`, `alerts`. Results are trimmed
+      and summarised so they stay small.
+- [ ] `mcp-jaeger`: `search_traces`, `get_trace` (condensed span tree), `service_dependencies`.
+- [ ] `mcp-opensearch`: `search_logs` (service, level, time range, text), with capped output.
+- [ ] `mcp-changes`: change-log table + flagd watcher → `recent_changes`, `flag_state`, `flag_history`.
+- [ ] `mcp-sevline`: create incident, add finding, create action, get action, write postmortem draft.
+- [ ] All servers use streamable HTTP, run in compose, and have healthchecks. Show each one
+      working with a small client script.
+
+## Session 6: Firebreak core graph ⬜
+- [ ] Postgres models and Alembic migrations: runs, findings, cost, outbox.
+- [ ] Intake: Redis Stream consumer group, grouping window, idempotent incident creation in Sevline.
+- [ ] LangGraph state, Postgres checkpointer, model routing, budgets, structured outputs.
+- [ ] Commander, Metrics and Change agents through langchain-mcp-adapters. Parallel fan-out.
+- [ ] Outbox worker → Sevline (findings and timeline). Agent SSE stream → UI. Swap the mock
+      stream for the real one.
+- [ ] OTel + LangSmith tracing and cost accounting.
+- [ ] End-to-end check: inject 3 fault types → correct-looking hypotheses appear in the Sevline UI.
+
+## Session 7: Remaining specialists + RAG ⬜
+- [ ] TraceLog agent.
+- [ ] Write the runbooks (one per key service plus general ones) and `service-catalog.yaml`.
+- [ ] RAG ingest (chunking with contextual headers, embeddings), hybrid retrieval with RRF,
+      reranker, dependency-graph expansion, recency boost.
+- [ ] Knowledge agent (agentic retrieval with one reformulation).
+- [ ] A labelled retrieval query set (~40) and a script that prints recall@5 and MRR.
+
+## Session 8: HITL + remediation (A2A) ⬜
+- [ ] `remediation` service: A2A server with an Agent Card and skills; Agents SDK agent;
+      deterministic action tools; `policy.yaml`; independent approval check against Sevline;
+      dry run / execute / verify / undo.
+- [ ] Firebreak: ActionProposal → dry run over A2A → ActionRequest in Sevline → `interrupt()`.
+- [ ] `/webhooks/sevline`: HMAC check, dedupe, `Command(resume=...)`. Rejection → re-plan or escalate.
+- [ ] Tier 1 auto path with notification. Verification loop. Undo on failed verification.
+- [ ] Escalation path when the budget runs out or confidence is low.
+
+## Session 9: Postmortem + full loop ⬜
+- [ ] Postmortem agent → `postmortemDraft` in Sevline; accept flow in the UI.
+- [ ] Accepted postmortems are indexed into RAG (learning loop).
+- [ ] Single-agent baseline graph (same output contract).
+- [ ] Run recording and replay mode (`DEMO_MODE=replay`) plus the replays page.
+
+## Session 10: Evals + red team + Blackbox ⬜
+- [ ] Scenario YAMLs (8–10, easy and hard) and the runner: inject → wait → score → revert.
+- [ ] Metrics and reports (JSON + markdown) and the evals page in the UI.
+- [ ] Multi-agent vs. single-agent comparison run.
+- [ ] Red-team log injector, payload set, attack success rate.
+- [ ] Postmortem judge rubric, ~20 human labels, agreement report.
+- [ ] Cassette record/replay in the MCP client layer.
+- [ ] Blackbox detectors, first-failure localisation, and detector precision/recall on planted failures.
+
+## Session 11: Tests + CI ⬜
+- [ ] Fix and extend the Sevline tests for the new layout and features (token auth, actions,
+      CAS on decisions, transactions, webhooks, SSE).
+- [ ] Python tests: intake grouping, HMAC, outbox, policy checks, action catalog, retrieval
+      functions, graph with fake models.
+- [ ] CI back on push/PR: lint, Node tests, Python tests, build, and the cassette eval gate
+      (fail if accuracy drops below a threshold).
+
+## Session 12: Deploy + polish ⬜
+- [ ] `docker-compose.prod.yml`, image builds to GHCR, deploy to EC2 over SSH from GitHub Actions.
+- [ ] Public replay demo with demo accounts.
+- [ ] README: problem, demo GIF/video, architecture, results table (real numbers), design
+      decisions, how to run.
+- [ ] Final check of the UI against DESIGN.md: Lighthouse, keyboard navigation, dark mode.
+
+---
+
+## Pinned versions
+_(fill in as packages are added)_
+
+## Open issues / follow-ups
+_(anything found but not fixed, with the session it belongs to)_
+- **Session 1:** the dev Mac has 8 GB RAM and Docker has about 4 GB. Check the OTel Demo's memory
+  needs against that before choosing which services to trim.
+- **Session 11:** `npx prettier --check .` (a CI step) fails on `CLAUDE.md` and the hand-written
+  files in `docs/`. Format them or add them to `.prettierignore` before CI is re-enabled.
+- **Session 11:** the existing Sevline tests were not run after the move (testing is deferred).
+
+## Session Log
+_(newest at the bottom; format below)_
+
+<!--
+### Session N: <title>, YYYY-MM-DD
+- Done: ...
+- Files: ...
+- How to run / see it: ...
+- Left half-done: ...
+- Next: ...
+-->
+
+### Session 0: Repo restructure, 2026-12-21
+- Done: `origin` now points at the `firebreak` repo (nothing pushed). Sevline moved to
+  `apps/sevline-web`, `apps/sevline-api` and `packages/shared`. Workspaces, lockfile, scripts,
+  ESLint and the API's path to the built web app updated. CI is manual-only. Added folder READMEs,
+  the Makefile and a work-in-progress README. Renamed `claude.md` to `CLAUDE.md`.
+- Files: root config files, `apps/sevline-api/src/app.js`, `.github/workflows/ci.yml`, `Makefile`,
+  `README.md`, `docs/*`.
+- How to run / see it: `docker compose up -d mongo`, `make seed`, `make dev`, then open
+  http://localhost:5173 and sign in as `priya@sevline.dev` / `sevline-demo`.
+- Checked: lint and build pass; sign-in, incident list, stats and the 401 work through the Vite
+  proxy; production mode serves the built web app. No dependency versions changed.
+- Left half-done: nothing. Package names are still `@sevline/client` and `@sevline/server`.
+- Next: Session 1.
