@@ -33,22 +33,23 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] Replace the root README with a short "work in progress" README for Firebreak that links
       to `docs/PROJECT.md`.
 
-## Session 1: Infrastructure ⬜
-- [ ] `infra/docker-compose.yml`:
+## Session 1: Infrastructure ✅
+- [x] `infra/docker-compose.yml`:
   - mongo as a single-node replica set, plus a one-shot init service
   - postgres 16 with pgvector
   - redis 7
   - caddy
   - sevline-api and sevline-web
   - healthchecks and `depends_on: service_healthy` everywhere
-- [ ] `docker-compose.dev.yml` (bind mounts, hot reload) and `make dev` / `make up`.
-- [ ] Caddyfile with the routes from PROJECT.md §4.1.
-- [ ] OTel Demo pinned under `infra/otel-demo` behind profile `lab`:
-  - Trim services we don't need only if memory requires it, and note it here.
+- [x] `docker-compose.dev.yml` (bind mounts, hot reload) and `make dev` / `make up`.
+- [x] Caddyfile with the routes from PROJECT.md §4.1.
+- [x] OTel Demo pinned under `infra/otel-demo` behind profile `lab`:
+  - Trim services we don't need only if memory requires it, and note it here. (Trimmed: Kafka,
+    accounting, fraud-detection, Grafana, flagd-ui, OpAMP, telemetry docs, browser load.)
   - Record the version, flag keys and log backend in PROJECT.md §16.
-- [ ] Prometheus alert rules (error rate and latency per key service) and Alertmanager with a
+- [x] Prometheus alert rules (error rate and latency per key service) and Alertmanager with a
       webhook receiver pointing at `firebreak:8000/alerts/alertmanager`.
-- [ ] Stub `firebreak` FastAPI with `/health` and an `/alerts/alertmanager` that logs payloads.
+- [x] Stub `firebreak` FastAPI with `/health` and an `/alerts/alertmanager` that logs payloads.
       Prove that turning on a fault flag produces an alert at the stub.
 
 ## Session 2: Sevline API for agents ⬜
@@ -150,12 +151,25 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 ---
 
 ## Pinned versions
-_(fill in as packages are added)_
+- OpenTelemetry Demo 3.2.0 (collector 0.166.0, flagd 0.19.0, Jaeger 2.23.0, Prometheus 3.16.0,
+  OpenSearch 3.10.1), Alertmanager 0.35.1
+- MongoDB 8, Postgres 16 with pgvector 0.8.6, Redis 7, Caddy 2, Node 22, Python 3.12
+- Firebreak: FastAPI 0.168.4, Pydantic 2.14.4, Uvicorn 0.58.0 (`apps/firebreak/uv.lock`)
 
 ## Open issues / follow-ups
 _(anything found but not fixed, with the session it belongs to)_
-- **Session 1:** the dev Mac has 8 GB RAM and Docker has about 4 GB. Check the OTel Demo's memory
-  needs against that before choosing which services to trim.
+- **Sessions 5 to 10:** the lab fits in Docker's 3.8 GB with about 0.8 GB to spare, but it makes the
+  8 GB Mac slow. Run it only when needed and `make down` afterwards. There is no spare room for the
+  MCP servers and agents to be memory-hungry.
+- **Session 3:** the database is empty on purpose. Rewrite `apps/sevline-api/scripts/seed.js` with
+  incidents about the demo shop's services. Until then `make seed` loads the old samples.
+- **Before Session 6:** false `ServiceHighErrorRate` alerts fire in the first minutes after `make lab`
+  with no fault on (seen for `recommendation`, `shipping` and `checkout`). Likely cause, not
+  confirmed: requests time out while services warm up, and traffic is so low that one failure passes
+  5%. Consider a minimum error count in the rule. Until then, wait for alerts to clear before
+  injecting a fault, and check for alerts that were already firing.
+- **Session 10:** the latency alert is loose because this Mac is slow. Check it against the latency
+  fault flags, and expect diagnosis times here to be slower than on real hardware.
 - **Session 11:** `npx prettier --check .` (a CI step) fails on `CLAUDE.md` and the hand-written
   files in `docs/`. Format them or add them to `.prettierignore` before CI is re-enabled.
 - **Session 11:** the existing Sevline tests were not run after the move (testing is deferred).
@@ -185,3 +199,20 @@ _(newest at the bottom; format below)_
   proxy; production mode serves the built web app. No dependency versions changed.
 - Left half-done: nothing. Package names are still `@sevline/client` and `@sevline/server`.
 - Next: Session 1.
+
+### Session 1: Infrastructure, 2026-12-21
+- Done: compose stack (Mongo replica set, Postgres with pgvector, Redis, Caddy, Sevline, Firebreak
+  stub), dev mode with hot reload, OTel Demo 3.2.0 behind the `lab` profile, alert rules,
+  Alertmanager, `make flag` for faults.
+- Files: `infra/`, `apps/firebreak/`, `apps/sevline-*/Dockerfile`, `Makefile`.
+- How to run / see it: `make up`, open http://localhost. For the lab: `make lab`, wait a few minutes,
+  `make flag KEY=paymentFailure VALUE=100%`, then `make logs S=firebreak`. Shop: localhost:8080,
+  Prometheus: localhost:9090, Jaeger: localhost:16686/jaeger/ui.
+- Checked: `paymentFailure` on at 15:56:39 UTC; `ServiceHighErrorRate` for `payment` (100%) reached
+  Firebreak at 15:59:46 and resolved at 16:02:46 after the flag was turned off. Mongo transactions
+  commit and roll back. Sevline works with Firebreak stopped. Hot reload works for all three apps.
+  A cold `make lab` takes about 5 minutes on this Mac.
+- Left half-done: `/agent/*` is refused until Session 2 adds `/api/auth/check` (intended).
+  `/health` on Firebreak is liveness only until it uses its databases (Session 6).
+- Data: the old Sevline demo database was deleted at the owner's request.
+- Next: Session 2.

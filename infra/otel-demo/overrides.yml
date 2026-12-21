@@ -5,6 +5,12 @@
 #   - images are always pulled, never built (the sources aren't copied here)
 #   - only the shop, Prometheus and Jaeger get host ports, on localhost only
 
+# Upstream gives most services about a minute to start, which is too short on a small machine.
+x-slow-start: &slow-start
+  start_period: 240s
+  start_interval: 5s
+  interval: 30s
+
 networks:
   default:
     name: firebreak
@@ -13,6 +19,7 @@ services:
   ad:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
 
   cart:
@@ -29,26 +36,31 @@ services:
   checkout:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
 
   currency:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
 
   email:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
 
   frontend:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
 
   frontend-proxy:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !override ['127.0.0.1:8080:8080']
     depends_on: !override
       frontend: { condition: service_healthy }
@@ -56,11 +68,13 @@ services:
   image-provider:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
 
   load-generator:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
     environment:
       # Browser users run a full Chromium. Plain HTTP users are enough to trigger every fault we use.
@@ -70,11 +84,13 @@ services:
   payment:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
 
   product-catalog:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
     environment:
       - OPAMP_SERVER_ENDPOINT=
@@ -86,16 +102,19 @@ services:
   quote:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
 
   recommendation:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
 
   shipping:
     profiles: [lab]
     build: !reset null
+    healthcheck: *slow-start
     ports: !reset []
 
   flagd:
@@ -150,13 +169,16 @@ services:
       - ../../prometheus/rules:/etc/prometheus/rules:ro
     healthcheck:
       test: ['CMD', 'wget', '-qO/dev/null', 'http://127.0.0.1:9090/-/ready']
-      interval: 5s
-      retries: 20
+      start_period: 120s
+      start_interval: 3s
+      interval: 30s
+      retries: 3
 
   opensearch:
     profiles: [lab]
     build: !reset null
     ports: !reset []
+    healthcheck: *slow-start
 
   alertmanager:
     profiles: [lab]
@@ -167,8 +189,10 @@ services:
       - ../../prometheus/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
     healthcheck:
       test: ['CMD', 'wget', '-qO/dev/null', 'http://127.0.0.1:9093/-/ready']
-      interval: 5s
-      retries: 20
+      start_period: 120s
+      start_interval: 3s
+      interval: 30s
+      retries: 3
 
   # Not used by Firebreak.
   flagd-ui:

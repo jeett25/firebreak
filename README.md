@@ -10,17 +10,20 @@ system of record and human UI. The agents are being built on top of it.
 - [docs/PROJECT.md](docs/PROJECT.md): full specification, architecture and decisions
 - [docs/PROGRESS.md](docs/PROGRESS.md): what is done and what is next
 
-## Run Sevline locally
+## Run it
 
-You need Node 22+ and Docker.
+You need Docker. `infra/.env` is created with random secrets on the first run.
 
 ```bash
-npm install
-cp apps/sevline-api/.env.example apps/sevline-api/.env   # set JWT_SECRET: openssl rand -hex 32
-docker compose up -d mongo
-npm run seed      # wipes the local database and loads demo data
-npm run dev       # API on :4000, web on http://localhost:5173
+make up       # http://localhost
+make seed     # optional: wipes the database and loads sample incidents
+make dev      # same, with hot reload
+make down
 ```
 
-Sign in as `priya@sevline.dev` (responder) or `sam@sevline.dev` (reporter), password
-`sevline-demo`.
+With sample data, sign in as `priya@sevline.dev` (responder) or `sam@sevline.dev` (reporter),
+password `sevline-demo`.
+
+`make lab` also starts the OpenTelemetry Demo, the system Firebreak investigates. It needs about
+3 GB of memory for Docker. Break something with `make flag KEY=paymentFailure VALUE=100%` and watch
+the alert arrive with `make logs S=firebreak`.

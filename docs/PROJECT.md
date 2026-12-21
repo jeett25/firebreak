@@ -144,14 +144,17 @@ This project should show:
 | `/` | `sevline-web` |
 | `/api/*` | `sevline-api` |
 | `/agent/*` | `firebreak` (browser-facing stream and run endpoints, behind `forward_auth` to `sevline-api /api/auth/check`) |
-| `/shop/*` | OTel Demo frontend proxy (lab only) |
+
+The demo shop is not behind Caddy: it loads its assets from the site root, so it can't live under
+`/shop`. In the lab it is at `http://localhost:8080`, on localhost only.
 
 These stay internal and are never exposed through Caddy: Grafana and Jaeger UIs (unless
 explicitly enabled for debugging), MCP servers, remediation, and Firebreak's webhook endpoint
 (Sevline reaches it on the internal network).
 
 ### 4.2 Startup and resilience
-- One command: `docker compose up` (app), or `docker compose --profile lab up` (app + OTel Demo).
+- One command: `make up` (app) or `make lab` (app + OTel Demo, compose profile `lab`). `make lab`
+  starts the telemetry services first, because starting everything at once overloads a small machine.
 - `make dev` runs the same with hot reload: bind mounts, `uvicorn --reload`, Vite.
 - Every service has a `healthcheck`. `depends_on: condition: service_healthy` orders startup:
   - mongo → sevline-api → sevline-web
@@ -517,11 +520,22 @@ See `docs/DESIGN.md`. Pages:
 
 ## 16. Facts to fill in while building
 Record real values here as they're discovered:
-- OTel Demo version pinned: _
-- flagd flag keys used for scenarios: _
-- OTel Demo log backend and index name: _
+- OTel Demo version pinned: **3.2.0** (`infra/otel-demo/upstream`, unmodified copies)
+- flagd flag keys used for scenarios: `paymentFailure` (`off`, `10%` to `100%`) is verified end to
+  end. Candidates that work with our trimmed lab: `paymentUnreachable`, `cartFailure`, `adFailure`,
+  `adHighCpu`, `adManualGc`, `productCatalogFailure`, `productCatalogLockContention`,
+  `recommendationCacheFailure`, `emailMemoryLeak`, `intlShippingSlowdown`, `valkeyMemoryPressure`,
+  `failedReadinessProbe`, `loadGeneratorFloodHomepage`. The `kafka*` and `ai*` flags don't: those
+  services aren't in our lab. flagd reads `infra/otel-demo/run/flagd/demo.flagd.json`.
+- OTel Demo log backend and index name: OpenSearch, daily index `otel-logs-YYYY-MM-DD`,
+  `http://opensearch:9200`, no auth
+- Service metrics (from spans): `traces_span_metrics_calls_total` and
+  `traces_span_metrics_duration_milliseconds_bucket`, labelled `service_name`, `span_kind`
+  (`SPAN_KIND_SERVER`) and `status_code` (`STATUS_CODE_ERROR`)
+- Jaeger UI and API base path: `http://jaeger:16686/jaeger/ui`
 - Library versions (LangGraph, MCP SDK, A2A SDK, Agents SDK, langchain-mcp-adapters): _
-- Alert rules defined: _
+- Alert rules defined (`infra/prometheus/rules/services.yml`): `ServiceHighErrorRate` (over 5% for
+  1 min) and `ServiceHighLatency` (p95 over 5 s for 5 min)
 
 ## 17. Environment variables (keep `.env.example` files in sync)
 - **Sevline:**
@@ -549,3 +563,6 @@ Record real values here as they're discovered:
 | 2026-12-21 | Docker Compose for the target system, not Kubernetes | Simpler; flag kill-switches and container actions are realistic fixes |
 | 2026-12-21 | Testing and CI deferred to Session 11; CI is manual-only until then | Speed now; full suite and eval gate later |
 | 2026-12-21 | The Code0 log, friction notes and v1 screenshots are deleted, not moved to `docs/sevline-v1/` | Owner's choice; they stay recoverable from git history |
+| 2026-12-21 | The demo shop is served on `localhost:8080`, not under `/shop` | Its Next.js app loads assets from the site root, so a path prefix breaks it |
+| 2026-12-21 | The lab is trimmed: no Kafka, accounting, fraud-detection, Grafana, flagd-ui, OpAMP, telemetry docs or browser load; Jaeger and the load generator have lower limits | Upstream limits add up to about 8.3 GB; the dev Mac has 8 GB and Docker 3.8 GB. The lab runs locally because there is no budget for a cloud machine |
+| 2026-12-21 | Upstream demo files are copied unmodified; all changes are in `overrides.yml` and `otelcol-firebreak.yml` | Upgrades become a clean diff |

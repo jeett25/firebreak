@@ -11,6 +11,8 @@ up: infra/.env ## App as built images, in the background
 	$(COMPOSE) up --build --detach --wait
 
 lab: infra/.env $(FLAGS) ## App plus the OpenTelemetry Demo
+	# Telemetry first: starting everything at once overloads a small machine.
+	$(COMPOSE) --profile lab up --detach --wait otel-collector alertmanager flagd astronomy-db valkey-cart
 	$(COMPOSE) --profile lab up --build --detach --wait
 
 down: ## Stop everything; data volumes are kept

@@ -1,4 +1,22 @@
 # Last collector config layer. Maps merge with the earlier files, lists replace them.
+receivers:
+  # Not used below, but the collector validates it anyway, and /hostfs isn't mounted here.
+  host_metrics:
+    root_path: ''
+  # Upstream polls these every 10s, which takes most of a CPU core on a small machine.
+  docker_stats:
+    collection_interval: 60s
+  redis:
+    collection_interval: 60s
+  postgresql:
+    collection_interval: 60s
+    # Explains every sampled query. Agents don't use it.
+    events:
+      db.server.query_sample:
+        enabled: false
+      db.server.top_query:
+        enabled: false
+
 connectors:
   span_metrics:
     # Default is 60s. Alerts are built on these metrics, so publish them faster.
