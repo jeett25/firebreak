@@ -1,0 +1,10 @@
+# Serves the built app inside the sevline-web container. The public entry point is infra/caddy.
+:5173 {
+	root * /srv
+	encode zstd gzip
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	# Unknown paths are client-side routes, so they get index.html.
+	try_files {path} /index.html
+	file_server
+}

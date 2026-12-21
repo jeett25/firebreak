@@ -1,0 +1,184 @@
+# Our changes to the pinned OpenTelemetry Demo:
+#   - everything is behind the `lab` profile
+#   - services agents don't use are off (profile `lab-extras`), and Jaeger and the load generator get
+#     lower limits, so the lab fits in a small Docker VM
+#   - images are always pulled, never built (the sources aren't copied here)
+#   - only the shop, Prometheus and Jaeger get host ports, on localhost only
+
+networks:
+  default:
+    name: firebreak
+
+services:
+  ad:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  cart:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+    environment:
+      - OPAMP_SERVER_ENDPOINT=
+    depends_on: !override
+      valkey-cart: { condition: service_healthy }
+      otel-collector: { condition: service_started }
+      flagd: { condition: service_started }
+
+  checkout:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  currency:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  email:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  frontend:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  frontend-proxy:
+    profiles: [lab]
+    build: !reset null
+    ports: !override ['127.0.0.1:8080:8080']
+    depends_on: !override
+      frontend: { condition: service_healthy }
+
+  image-provider:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  load-generator:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+    environment:
+      # Browser users run a full Chromium. Plain HTTP users are enough to trigger every fault we use.
+      - LOCUST_BROWSER_TRAFFIC_ENABLED=false
+    deploy: { resources: { limits: { memory: 400M } } }
+
+  payment:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  product-catalog:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+    environment:
+      - OPAMP_SERVER_ENDPOINT=
+    depends_on: !override
+      astronomy-db: { condition: service_healthy }
+      otel-collector: { condition: service_started }
+      flagd: { condition: service_started }
+
+  quote:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  recommendation:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  shipping:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  flagd:
+    profiles: [lab]
+    ports: !reset []
+    # Faults are injected by editing this file, so it lives outside the pinned copy (`make lab`
+    # creates it from upstream/src/flagd).
+    volumes: !override
+      - ../run/flagd:/etc/flagd
+
+  astronomy-db:
+    profiles: [lab]
+    ports: !reset []
+
+  valkey-cart:
+    profiles: [lab]
+    ports: !reset []
+
+  otel-collector:
+    profiles: [lab]
+    ports: !reset []
+    command: !override
+      - --config=/etc/otelcol-config.yml
+      - --config=/etc/otelcol-config-observability.yml
+      - --config=/etc/otelcol-config-firebreak.yml
+      - --feature-gates=service.profilesSupport
+    # Upstream also mounts the whole host filesystem for host metrics. We don't use those.
+    volumes: !override
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./src/otel-collector/otelcol-config.yml:/etc/otelcol-config.yml:ro
+      - ./src/otel-collector/otelcol-config-observability.yml:/etc/otelcol-config-observability.yml:ro
+      - ../otelcol-firebreak.yml:/etc/otelcol-config-firebreak.yml:ro
+      - valkey-data:/var/log/valkey:ro
+      - otel-collector-data:/var/lib/otelcol
+    depends_on: !override
+      jaeger: { condition: service_started }
+      prometheus: { condition: service_healthy }
+      opensearch: { condition: service_healthy }
+
+  jaeger:
+    profiles: [lab]
+    ports: !override ['127.0.0.1:16686:16686']
+    environment:
+      - MEMORY_MAX_TRACES=5000
+    deploy: { resources: { limits: { memory: 400M } } }
+
+  prometheus:
+    profiles: [lab]
+    ports: !override ['127.0.0.1:9090:9090']
+    volumes: !override
+      - ../../prometheus/prometheus.yml:/etc/prometheus/prometheus-config.yaml:ro
+      - ../../prometheus/rules:/etc/prometheus/rules:ro
+    healthcheck:
+      test: ['CMD', 'wget', '-qO/dev/null', 'http://127.0.0.1:9090/-/ready']
+      interval: 5s
+      retries: 20
+
+  opensearch:
+    profiles: [lab]
+    build: !reset null
+    ports: !reset []
+
+  alertmanager:
+    profiles: [lab]
+    image: quay.io/prometheus/alertmanager:v0.35.1
+    restart: unless-stopped
+    command: ['--config.file=/etc/alertmanager/alertmanager.yml', '--storage.path=/alertmanager']
+    volumes:
+      - ../../prometheus/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    healthcheck:
+      test: ['CMD', 'wget', '-qO/dev/null', 'http://127.0.0.1:9093/-/ready']
+      interval: 5s
+      retries: 20
+
+  # Not used by Firebreak.
+  flagd-ui:
+    profiles: [lab-extras]
+    build: !reset null
+  telemetry-docs:
+    profiles: [lab-extras]
+    build: !reset null
+  grafana:
+    profiles: [lab-extras]
+  opamp-server:
+    profiles: [lab-extras]
+    build: !reset null

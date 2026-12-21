@@ -1,0 +1,39 @@
+# Hot reload on top of docker-compose.yml. Only source folders are mounted, so the container keeps
+# its own Linux node_modules. Databases are reachable from this machine only.
+services:
+  sevline-web:
+    build:
+      target: dev
+    volumes:
+      - ../apps/sevline-web/src:/app/apps/sevline-web/src
+      - ../apps/sevline-web/public:/app/apps/sevline-web/public
+      - ../apps/sevline-web/index.html:/app/apps/sevline-web/index.html
+      - ../packages/shared/src:/app/packages/shared/src
+
+  sevline-api:
+    build:
+      target: dev
+    environment:
+      NODE_ENV: development
+    volumes:
+      - ../apps/sevline-api/src:/app/apps/sevline-api/src
+      - ../packages/shared/src:/app/packages/shared/src
+
+  firebreak:
+    command:
+      - uvicorn
+      - firebreak.main:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --no-access-log
+      - --reload
+      - --reload-dir=/app/src
+    volumes:
+      - ../apps/firebreak/src:/app/src
+
+  mongo:
+    ports: ['127.0.0.1:27017:27017']
+  postgres:
+    ports: ['127.0.0.1:5433:5432']
+  redis:
+    ports: ['127.0.0.1:6379:6379']

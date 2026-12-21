@@ -1,0 +1,30 @@
+# Last collector config layer. Maps merge with the earlier files, lists replace them.
+connectors:
+  span_metrics:
+    # Default is 60s. Alerts are built on these metrics, so publish them faster.
+    metrics_flush_interval: 15s
+
+service:
+  # Without opamp: its server is not part of our lab.
+  extensions: [file_storage/valkey]
+  pipelines:
+    traces:
+      exporters: [otlp_grpc/jaeger, span_metrics]
+    metrics:
+      # Upstream's list without host_metrics, which needs the host filesystem mounted.
+      receivers:
+        [
+          docker_stats,
+          http_check/frontend-proxy,
+          nginx,
+          otlp,
+          redis,
+          postgresql,
+          prometheus/ad,
+          span_metrics,
+        ]
+      exporters: [otlp_http/prometheus]
+    logs:
+      exporters: [opensearch]
+    profiles:
+      exporters: [debug]

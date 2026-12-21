@@ -4,3 +4,11 @@ coverage/
 .env
 .DS_Store
 *.log
+
+# Python
+.venv/
+__pycache__/
+.ruff_cache/
+
+# Live flag state for the lab, changed at runtime
+infra/otel-demo/run/

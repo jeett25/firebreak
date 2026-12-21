@@ -1,0 +1,22 @@
+# The only public entry point (docs/PROJECT.md §4.1). A hostname in SITE_ADDRESS turns on HTTPS.
+{$SITE_ADDRESS::80} {
+	handle /api/* {
+		reverse_proxy sevline-api:4000
+	}
+
+	# Signed-in users only. /api/auth/check arrives in Session 2; until then every request here is
+	# refused, which is the safe default.
+	handle /agent/* {
+		forward_auth sevline-api:4000 {
+			uri /api/auth/check
+		}
+		reverse_proxy firebreak:8000 {
+			# Send server-sent events straight through instead of buffering them.
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy sevline-web:5173
+	}
+}

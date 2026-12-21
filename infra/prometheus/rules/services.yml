@@ -1,0 +1,32 @@
+# Symptoms only: what is wrong and where, never why. Finding the cause is the agents' job.
+# The metrics come from spans, through the collector's span_metrics connector.
+groups:
+  - name: services
+    rules:
+      - record: service:request_errors:ratio_rate2m
+        expr: |
+          sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_ERROR"}[2m]))
+          /
+          sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER"}[2m]))
+
+      - record: service:request_duration_ms:p95_2m
+        expr: |
+          histogram_quantile(0.95, sum by (service_name, le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER"}[2m])))
+
+      - alert: ServiceHighErrorRate
+        expr: service:request_errors:ratio_rate2m{service_name=~"ad|cart|checkout|frontend|payment|product-catalog|recommendation|shipping"} > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.service_name }} is failing requests'
+          description: '{{ $value | humanizePercentage }} of requests to {{ $labels.service_name }} failed over the last 2 minutes (threshold 5%).'
+
+      - alert: ServiceHighLatency
+        expr: service:request_duration_ms:p95_2m{service_name=~"ad|cart|checkout|frontend|payment|product-catalog|recommendation|shipping"} > 2000
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.service_name }} is slow'
+          description: 'p95 latency of {{ $labels.service_name }} is {{ $value | humanize }} ms over the last 2 minutes (threshold 2000 ms).'

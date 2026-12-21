@@ -19,6 +19,13 @@ export default [
     rules: reactHooks.configs.recommended.rules,
   },
   {
+    // Runs inside mongosh, which provides these.
+    files: ['infra/mongo/*.js'],
+    languageOptions: {
+      globals: { rs: 'readonly', db: 'readonly', sleep: 'readonly', print: 'readonly' },
+    },
+  },
+  {
     rules: {
       'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },

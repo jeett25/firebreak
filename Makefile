@@ -1,18 +1,42 @@
-.PHONY: dev up lab down logs seed eval replay
+COMPOSE := docker compose -f infra/docker-compose.yml
+DEV := $(COMPOSE) -f infra/docker-compose.dev.yml
+FLAGS := infra/otel-demo/run/flagd/demo.flagd.json
 
-# Session 1 switches dev to Docker Compose with hot reload.
-dev:
-	npm run dev
+.PHONY: dev up lab down logs seed flag eval replay
 
-seed:
-	npm run seed
+dev: infra/.env ## App with hot reload, in the foreground
+	$(DEV) up --build
 
-# Placeholders: fail loudly so nobody mistakes them for working targets.
-up lab down logs:
-	@echo "make $@: not implemented yet (Session 1, see docs/PROGRESS.md)" && exit 1
+up: infra/.env ## App as built images, in the background
+	$(COMPOSE) up --build --detach --wait
 
+lab: infra/.env $(FLAGS) ## App plus the OpenTelemetry Demo
+	$(COMPOSE) --profile lab up --build --detach --wait
+
+down: ## Stop everything; data volumes are kept
+	$(COMPOSE) --profile lab down
+
+logs: ## Follow logs; one service with S=firebreak
+	$(COMPOSE) --profile lab logs --follow --tail 50 $(S)
+
+seed: ## Wipe Sevline's database and load demo data
+	$(COMPOSE) exec -e NODE_ENV=development sevline-api node scripts/seed.js
+
+flag: ## List fault flags, or set one: make flag KEY=paymentFailure VALUE=100%
+	@python3 infra/otel-demo/set_flag.py $(KEY) $(VALUE)
+
+# Fail loudly so nobody mistakes a placeholder for a working target.
 replay:
 	@echo "make $@: not implemented yet (Session 9, see docs/PROGRESS.md)" && exit 1
 
 eval:
 	@echo "make $@: not implemented yet (Session 10, see docs/PROGRESS.md)" && exit 1
+
+infra/.env:
+	@sed -e "s/^JWT_SECRET=.*/JWT_SECRET=$$(openssl rand -hex 32)/" \
+	     -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$$(openssl rand -hex 16)/" \
+	     infra/.env.example > $@
+	@echo "created $@ with random secrets"
+
+$(FLAGS):
+	@mkdir -p $(@D) && cp infra/otel-demo/upstream/src/flagd/demo.flagd.json $@
