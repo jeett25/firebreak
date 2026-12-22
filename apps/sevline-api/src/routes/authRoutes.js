@@ -9,4 +9,5 @@ export const authRoutes = Router()
   .post('/register', authIpLimiter, validate(registerSchema), ctrl.register)
   .post('/login', authIpLimiter, loginAccountLimiter, validate(loginSchema), ctrl.login)
   .post('/logout', ctrl.logout)
-  .get('/me', requireAuth, ctrl.me);
+  .get('/me', requireAuth, ctrl.me)
+  .get('/check', requireAuth, ctrl.check);

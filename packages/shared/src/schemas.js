@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ACTION_TIERS, FINDING_KINDS, INCIDENT_SOURCES, RESULT_STATUSES } from './action.js';
 import { SEVERITIES, STATUSES } from './incident.js';
 
 const text = (min, max) => z.string().trim().min(min).max(max);
@@ -21,6 +22,10 @@ export const createIncidentSchema = z.object({
   description: text(0, 4000).default(''),
   severity: z.enum(SEVERITIES),
   services,
+  // Firebreak sets these. A fingerprint makes the create idempotent: the same
+  // alert arriving twice attaches to the open incident instead of opening a second one.
+  source: z.enum(INCIDENT_SOURCES).default('human'),
+  alertFingerprint: text(1, 200).optional(),
 });
 
 // `version` is the incident version the client last saw. The server rejects the
@@ -62,6 +67,60 @@ export const postmortemSchema = z.object({
     .max(30)
     .default([]),
   version,
+});
+
+// The draft has the same shape as the postmortem, minus `version`: a draft never
+// competes with a human edit, so there is nothing to compare-and-set against.
+export const postmortemDraftSchema = postmortemSchema.omit({ version: true }).extend({
+  generatedBy: text(1, 60).default('firebreak'),
+});
+
+export const acceptDraftSchema = z.object({ version });
+
+export const findingSchema = z.object({
+  // A findingId is the agent's own id for this finding. Hypotheses cite it as evidence,
+  // and re-posting the same id is ignored, so a retried tool call can't duplicate it.
+  findingId: text(1, 120),
+  kind: z.enum(FINDING_KINDS),
+  title: text(3, 200),
+  body: text(0, 8000).default(''),
+  data: z.record(z.string(), z.unknown()).default({}),
+  confidence: z.number().min(0).max(1).optional(),
+  agent: text(1, 60),
+});
+
+export const createActionSchema = z.object({
+  idempotencyKey: text(1, 200),
+  actionType: text(1, 80),
+  params: z.record(z.string(), z.unknown()).default({}),
+  tier: z.union(ACTION_TIERS.map((t) => z.literal(t))),
+  rationale: text(10, 4000),
+  evidenceRefs: z.array(text(1, 120)).max(50).default([]),
+  blastRadius: text(0, 2000).default(''),
+  undoPlan: text(0, 2000).default(''),
+  dryRun: z.record(z.string(), z.unknown()).default({}),
+});
+
+export const actionDecisionSchema = z
+  .object({
+    decision: z.enum(['approve', 'reject']),
+    reason: text(0, 2000).default(''),
+    version,
+  })
+  // A rejection without a reason teaches the agent nothing and leaves no audit trail.
+  .refine((d) => d.decision !== 'reject' || d.reason.trim().length >= 3, {
+    path: ['reason'],
+    message: 'Say why you are rejecting this action',
+  });
+
+export const actionResultSchema = z.object({
+  status: z.enum(RESULT_STATUSES),
+  details: z.record(z.string(), z.unknown()).default({}),
+});
+
+export const serviceTokenSchema = z.object({
+  name: text(2, 60),
+  scopes: z.array(text(1, 40)).max(20).default([]),
 });
 
 export const listQuerySchema = z.object({

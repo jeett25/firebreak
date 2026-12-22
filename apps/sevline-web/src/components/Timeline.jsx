@@ -18,6 +18,27 @@ function describe(event) {
       return `${who} ${event.body.charAt(0).toLowerCase()}${event.body.slice(1)}`;
     case 'postmortem_updated':
       return `${who} updated the postmortem`;
+    // Firebreak's events. Plain labels for now; Session 4 gives them their own styling.
+    case 'agent_finding':
+      return `${who} (${event.data?.agent ?? 'agent'}) found something`;
+    case 'action_proposed':
+      return `${who} proposed ${event.data?.actionType ?? 'an action'}`;
+    case 'action_approved':
+      return `${who} approved ${event.data?.actionType ?? 'the action'}`;
+    case 'action_rejected':
+      return `${who} rejected ${event.data?.actionType ?? 'the action'}`;
+    case 'action_executed':
+      return `${who} ran ${event.data?.actionType ?? 'the action'}`;
+    case 'action_verified':
+      return `${who} verified the service recovered`;
+    case 'action_failed':
+      return `${who} reported the action failed`;
+    case 'action_undone':
+      return `${who} undid ${event.data?.actionType ?? 'the action'}`;
+    case 'postmortem_drafted':
+      return `${who} drafted a postmortem`;
+    case 'ai_escalated':
+      return `${who} escalated to a human`;
     default:
       return who;
   }

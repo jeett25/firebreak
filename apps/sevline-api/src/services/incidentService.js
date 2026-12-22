@@ -1,18 +1,21 @@
 import mongoose from 'mongoose';
 import { OPEN_STATUSES, POSTMORTEM_REQUIRED, checkTransition, moreSevere } from '@sevline/shared';
 import { notFound, ruleViolation, versionConflict } from '../lib/AppError.js';
+import { publishIncidentEvent } from '../lib/incidentEvents.js';
+import { withTransaction } from '../lib/transaction.js';
 import { nextSequence } from '../models/Counter.js';
 import { Incident } from '../models/Incident.js';
 import { TimelineEvent } from '../models/TimelineEvent.js';
+import { enqueueWebhook } from './outbox.js';
 
 const PEOPLE = [
   { path: 'reportedBy', select: 'name role' },
   { path: 'commander', select: 'name role' },
 ];
 
-async function loadIncident(id) {
+export async function loadIncident(id, session = null) {
   if (!mongoose.isValidObjectId(id)) throw notFound('Incident');
-  const incident = await Incident.findById(id);
+  const incident = await Incident.findById(id).session(session);
   if (!incident) throw notFound('Incident');
   return incident;
 }
@@ -36,21 +39,42 @@ function assertNotClosed(incident) {
  * the filter matches nothing and we return 409 instead of silently
  * overwriting their change. Callers check assertCurrent first.
  */
-async function casUpdate(incident, expectedVersion, set) {
+async function casUpdate(incident, expectedVersion, set, session) {
   const updated = await Incident.findOneAndUpdate(
     { _id: incident._id, version: expectedVersion },
     { $set: set, $inc: { version: 1 } },
-    { returnDocument: 'after', runValidators: true },
+    { returnDocument: 'after', runValidators: true, session },
   ).populate(PEOPLE);
 
   if (!updated) throw versionConflict();
   return updated;
 }
 
-// Note: the incident write and its timeline event are two separate writes.
-// See "Known limitations" in the README for why there is no transaction.
-const record = (incident, actor, type, fields = {}) =>
-  TimelineEvent.create({ incident: incident._id, actor: actor._id, type, ...fields });
+/**
+ * Append one timeline event. The incident change, this event and any webhook row
+ * are written with the same session, so the audit trail can never be missing the
+ * event for a change that happened (§7.4).
+ */
+export async function record(incidentId, actor, type, fields = {}, session = null) {
+  const [event] = await TimelineEvent.create(
+    [{ incident: incidentId, actor: actor._id, type, ...fields }],
+    session ? { session } : {},
+  );
+  return event;
+}
+
+// Pushed to SSE subscribers after the transaction commits.
+export const timelineMessage = async (event) => ({
+  type: 'timeline',
+  id: String(event._id),
+  event: (await event.populate('actor', 'name role')).toJSON(),
+});
+
+export const incidentMessage = (incident) => ({
+  type: 'incident',
+  id: `incident-${incident._id}-${incident.version}`,
+  incident: incident.toJSON(),
+});
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -87,110 +111,342 @@ export async function getIncident(id) {
   return { incident: populated, timeline };
 }
 
+const openWithFingerprint = (fingerprint) =>
+  Incident.findOne({ alertFingerprint: fingerprint, status: { $in: OPEN_STATUSES } }).populate(
+    PEOPLE,
+  );
+
+/**
+ * Create an incident. With an `alertFingerprint` the create is idempotent: the same
+ * alert arriving again returns the open incident instead of opening a second one.
+ * Two checks, because one is not enough: a lookup first (the common case, no error
+ * in the log), and the unique partial index as the real guarantee for two copies
+ * that race. `created` tells the controller whether to answer 201 or 200.
+ */
 export async function createIncident(data, user) {
-  const incident = await Incident.create({
-    ...data,
-    peakSeverity: data.severity,
-    number: await nextSequence('incident'),
-    reportedBy: user._id,
-  });
-  await record(incident, user, 'created', { to: incident.severity });
-  return incident.populate(PEOPLE);
+  const { alertFingerprint } = data;
+  if (alertFingerprint) {
+    const existing = await openWithFingerprint(alertFingerprint);
+    if (existing) return { incident: existing, created: false };
+  }
+
+  try {
+    return await withTransaction(async ({ session, afterCommit }) => {
+      const [incident] = await Incident.create(
+        [
+          {
+            ...data,
+            peakSeverity: data.severity,
+            number: await nextSequence('incident', session),
+            reportedBy: user._id,
+            // An alert-born incident starts with its run about to begin.
+            aiStatus: data.source === 'firebreak' ? 'investigating' : 'idle',
+          },
+        ],
+        session ? { session } : {},
+      );
+      const event = await record(incident._id, user, 'created', { to: incident.severity }, session);
+      afterCommit(async () => publishIncidentEvent(incident._id, await timelineMessage(event)));
+      return { incident: await incident.populate(PEOPLE), created: true };
+    });
+  } catch (err) {
+    // The index fired: another copy of the same alert won the race.
+    if (err?.code === 11000 && alertFingerprint) {
+      const existing = await openWithFingerprint(alertFingerprint);
+      if (existing) return { incident: existing, created: false };
+    }
+    throw err;
+  }
 }
 
 export async function updateIncident(id, { version, ...changes }, user) {
-  const incident = await loadIncident(id);
-  assertCurrent(incident, version);
-  assertNotClosed(incident);
+  return withTransaction(async ({ session, afterCommit }) => {
+    const incident = await loadIncident(id, session);
+    assertCurrent(incident, version);
+    assertNotClosed(incident);
 
-  const severityChanged = changes.severity && changes.severity !== incident.severity;
-  // Severity is part of the record once resolved; the postmortem decision is
-  // made from peakSeverity, which only ever moves towards more severe.
-  if (severityChanged && incident.status === 'resolved') {
-    throw ruleViolation('SEVERITY_LOCKED', 'Severity cannot change once an incident is resolved');
-  }
+    const severityChanged = changes.severity && changes.severity !== incident.severity;
+    // Severity is part of the record once resolved; the postmortem decision is
+    // made from peakSeverity, which only ever moves towards more severe.
+    if (severityChanged && incident.status === 'resolved') {
+      throw ruleViolation('SEVERITY_LOCKED', 'Severity cannot change once an incident is resolved');
+    }
 
-  const set = { ...changes };
-  if (severityChanged) {
-    set.peakSeverity = moreSevere(incident.peakSeverity ?? incident.severity, changes.severity);
-  }
-  const updated = await casUpdate(incident, version, set);
+    const set = { ...changes };
+    if (severityChanged) {
+      set.peakSeverity = moreSevere(incident.peakSeverity ?? incident.severity, changes.severity);
+    }
+    const updated = await casUpdate(incident, version, set, session);
 
-  if (severityChanged) {
-    await record(updated, user, 'severity_changed', {
-      from: incident.severity,
-      to: updated.severity,
+    const events = [];
+    if (severityChanged) {
+      events.push(
+        await record(
+          updated._id,
+          user,
+          'severity_changed',
+          { from: incident.severity, to: updated.severity },
+          session,
+        ),
+      );
+    }
+    const edited = ['title', 'description', 'services'].filter(
+      (f) => f in changes && JSON.stringify(changes[f]) !== JSON.stringify(incident[f]),
+    );
+    if (edited.length) {
+      events.push(
+        await record(
+          updated._id,
+          user,
+          'edited',
+          { body: `Updated ${edited.join(', ')}` },
+          session,
+        ),
+      );
+    }
+    afterCommit(async () => {
+      for (const event of events) publishIncidentEvent(updated._id, await timelineMessage(event));
+      publishIncidentEvent(updated._id, incidentMessage(updated));
     });
-  }
-  const edited = ['title', 'description', 'services'].filter(
-    (f) => f in changes && JSON.stringify(changes[f]) !== JSON.stringify(incident[f]),
-  );
-  if (edited.length)
-    await record(updated, user, 'edited', { body: `Updated ${edited.join(', ')}` });
-  return updated;
+    return updated;
+  });
 }
 
 export async function takeCommand(id, { version }, user) {
-  const incident = await loadIncident(id);
-  assertCurrent(incident, version);
-  assertNotClosed(incident);
-  if (incident.commander?.equals(user._id)) {
-    throw ruleViolation('ALREADY_COMMANDER', 'You are already the incident commander');
-  }
+  return withTransaction(async ({ session, afterCommit }) => {
+    const incident = await loadIncident(id, session);
+    assertCurrent(incident, version);
+    assertNotClosed(incident);
+    if (incident.commander?.equals(user._id)) {
+      throw ruleViolation('ALREADY_COMMANDER', 'You are already the incident commander');
+    }
 
-  const set = { commander: user._id };
-  if (!incident.acknowledgedAt) set.acknowledgedAt = new Date();
+    const set = { commander: user._id };
+    if (!incident.acknowledgedAt) set.acknowledgedAt = new Date();
 
-  const updated = await casUpdate(incident, version, set);
-  await record(updated, user, 'commander_assigned', { to: user.name });
-  return updated;
+    const updated = await casUpdate(incident, version, set, session);
+    const event = await record(updated._id, user, 'commander_assigned', { to: user.name }, session);
+    afterCommit(async () => {
+      publishIncidentEvent(updated._id, await timelineMessage(event));
+      publishIncidentEvent(updated._id, incidentMessage(updated));
+    });
+    return updated;
+  });
 }
 
 export async function transition(id, { to, note, version }, user) {
-  const incident = await loadIncident(id);
-  assertCurrent(incident, version);
-  const check = checkTransition(incident, to);
-  if (!check.ok) throw ruleViolation(check.code, check.message);
+  return withTransaction(async ({ session, afterCommit }) => {
+    const incident = await loadIncident(id, session);
+    assertCurrent(incident, version);
+    const check = checkTransition(incident, to);
+    if (!check.ok) throw ruleViolation(check.code, check.message);
 
-  const set = { status: to };
-  if (to === 'resolved') set.resolvedAt = new Date();
-  // Reopening clears resolvedAt, so time-to-resolve measures the final fix,
-  // not the first premature "resolved".
-  if (incident.status === 'resolved' && to === 'investigating') set.resolvedAt = null;
-  if (to === 'closed') set.closedAt = new Date();
+    const set = { status: to };
+    if (to === 'resolved') set.resolvedAt = new Date();
+    // Reopening clears resolvedAt, so time-to-resolve measures the final fix,
+    // not the first premature "resolved".
+    if (incident.status === 'resolved' && to === 'investigating') set.resolvedAt = null;
+    if (to === 'closed') set.closedAt = new Date();
 
-  const updated = await casUpdate(incident, version, set);
-  await record(updated, user, 'status_changed', {
-    from: incident.status,
-    to,
-    body: note || undefined,
+    const updated = await casUpdate(incident, version, set, session);
+    const event = await record(
+      updated._id,
+      user,
+      'status_changed',
+      { from: incident.status, to, body: note || undefined },
+      session,
+    );
+    // Firebreak stops investigating an incident a human has resolved or closed.
+    await enqueueWebhook({
+      event: 'incident.status_changed',
+      payload: {
+        incidentId: String(updated._id),
+        key: updated.key,
+        from: incident.status,
+        to,
+        aiStatus: updated.aiStatus,
+      },
+      session,
+    });
+    afterCommit(async () => {
+      publishIncidentEvent(updated._id, await timelineMessage(event));
+      publishIncidentEvent(updated._id, incidentMessage(updated));
+    });
+    return updated;
   });
-  return updated;
 }
 
 export async function addNote(id, { body }, user) {
-  const incident = await loadIncident(id);
-  assertNotClosed(incident);
-  const event = await record(incident, user, 'note', { body });
-  return event.populate('actor', 'name role');
+  return withTransaction(async ({ session, afterCommit }) => {
+    const incident = await loadIncident(id, session);
+    assertNotClosed(incident);
+    const event = await record(incident._id, user, 'note', { body }, session);
+    afterCommit(async () => publishIncidentEvent(incident._id, await timelineMessage(event)));
+    return event.populate('actor', 'name role');
+  });
 }
 
 export async function savePostmortem(id, { version, ...postmortem }, user) {
-  const incident = await loadIncident(id);
-  assertCurrent(incident, version);
-  if (incident.status !== 'resolved') {
-    throw ruleViolation(
-      'POSTMORTEM_NOT_ALLOWED',
-      incident.status === 'closed'
-        ? 'Closed incidents are read-only'
-        : 'Postmortems can be written once the incident is resolved',
-    );
-  }
+  return withTransaction(async ({ session, afterCommit }) => {
+    const incident = await loadIncident(id, session);
+    assertCurrent(incident, version);
+    if (incident.status !== 'resolved') {
+      throw ruleViolation(
+        'POSTMORTEM_NOT_ALLOWED',
+        incident.status === 'closed'
+          ? 'Closed incidents are read-only'
+          : 'Postmortems can be written once the incident is resolved',
+      );
+    }
 
-  const updated = await casUpdate(incident, version, {
-    postmortem: { ...postmortem, updatedBy: user._id, updatedAt: new Date() },
+    const updated = await casUpdate(
+      incident,
+      version,
+      { postmortem: { ...postmortem, updatedBy: user._id, updatedAt: new Date() } },
+      session,
+    );
+    const event = await record(updated._id, user, 'postmortem_updated', {}, session);
+    afterCommit(async () => {
+      publishIncidentEvent(updated._id, await timelineMessage(event));
+      publishIncidentEvent(updated._id, incidentMessage(updated));
+    });
+    return updated;
   });
-  await record(updated, user, 'postmortem_updated');
+}
+
+/**
+ * Firebreak's draft. It is stored outside `postmortem` and carries no `version`,
+ * because a draft never competes with a human edit: the human copy is only touched
+ * when a responder accepts the draft, and only through the normal postmortem route.
+ */
+export async function savePostmortemDraft(id, draft, user) {
+  return withTransaction(async ({ session, afterCommit }) => {
+    const incident = await loadIncident(id, session);
+    assertNotClosed(incident);
+
+    // Not a CAS: this field has one writer. `$set` on a single field also means a
+    // draft arriving mid-edit cannot clobber a human's unrelated change.
+    const updated = await Incident.findOneAndUpdate(
+      { _id: incident._id },
+      {
+        $set: {
+          postmortemDraft: { ...draft, generatedAt: new Date() },
+          aiStatus: 'done',
+        },
+        $inc: { version: 1 },
+      },
+      { returnDocument: 'after', runValidators: true, session },
+    ).populate(PEOPLE);
+
+    const event = await record(
+      updated._id,
+      user,
+      'postmortem_drafted',
+      { body: draft.summary?.slice(0, 500) ?? '' },
+      session,
+    );
+    afterCommit(async () => {
+      publishIncidentEvent(updated._id, await timelineMessage(event));
+      publishIncidentEvent(updated._id, incidentMessage(updated));
+    });
+    return updated;
+  });
+}
+
+/**
+ * Accepting a draft copies it into the editable postmortem form. The human still has
+ * to save it, so the close rule is satisfied by a person, never by the agent (§18).
+ */
+export async function acceptPostmortemDraft(id, { version }, user) {
+  return withTransaction(async ({ session, afterCommit }) => {
+    const incident = await loadIncident(id, session);
+    assertCurrent(incident, version);
+    if (!incident.postmortemDraft) {
+      throw ruleViolation('NO_DRAFT', 'There is no draft to accept');
+    }
+    if (incident.status !== 'resolved') {
+      throw ruleViolation(
+        'POSTMORTEM_NOT_ALLOWED',
+        incident.status === 'closed'
+          ? 'Closed incidents are read-only'
+          : 'Postmortems can be written once the incident is resolved',
+      );
+    }
+
+    const { summary, rootCause, impact, actionItems } = incident.postmortemDraft.toObject();
+    const updated = await casUpdate(
+      incident,
+      version,
+      {
+        postmortem: {
+          summary,
+          rootCause,
+          impact,
+          actionItems,
+          updatedBy: user._id,
+          updatedAt: new Date(),
+        },
+      },
+      session,
+    );
+    const event = await record(
+      updated._id,
+      user,
+      'postmortem_updated',
+      { body: 'Accepted the Firebreak draft' },
+      session,
+    );
+    await enqueueWebhook({
+      event: 'postmortem_draft.accepted',
+      payload: { incidentId: String(updated._id), key: updated.key },
+      session,
+    });
+    afterCommit(async () => {
+      publishIncidentEvent(updated._id, await timelineMessage(event));
+      publishIncidentEvent(updated._id, incidentMessage(updated));
+    });
+    return updated;
+  });
+}
+
+/**
+ * A finding is one thing an agent learned. `findingId` is the agent's own id, so a
+ * retried tool call writes nothing new: the same id is ignored rather than duplicated.
+ */
+export async function addFinding(id, finding, user) {
+  return withTransaction(async ({ session, afterCommit }) => {
+    const incident = await loadIncident(id, session);
+    assertNotClosed(incident);
+
+    const duplicate = await TimelineEvent.findOne({
+      incident: incident._id,
+      type: 'agent_finding',
+      'data.findingId': finding.findingId,
+    }).session(session);
+    if (duplicate) return { event: await duplicate.populate('actor', 'name role'), created: false };
+
+    const event = await record(
+      incident._id,
+      user,
+      'agent_finding',
+      { body: finding.title, data: finding },
+      session,
+    );
+    afterCommit(async () => publishIncidentEvent(incident._id, await timelineMessage(event)));
+    return { event: await event.populate('actor', 'name role'), created: true };
+  });
+}
+
+// Firebreak reports where its run is. It is display state only: it can never move
+// the incident status, which is the human's (§7.1).
+export async function setAiStatus(id, aiStatus) {
+  const updated = await Incident.findOneAndUpdate(
+    { _id: id },
+    { $set: { aiStatus }, $inc: { version: 1 } },
+    { returnDocument: 'after', runValidators: true },
+  ).populate(PEOPLE);
+  if (!updated) throw notFound('Incident');
+  publishIncidentEvent(updated._id, incidentMessage(updated));
   return updated;
 }
 

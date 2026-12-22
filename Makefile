@@ -2,7 +2,7 @@ COMPOSE := docker compose -f infra/docker-compose.yml
 DEV := $(COMPOSE) -f infra/docker-compose.dev.yml
 FLAGS := infra/otel-demo/run/flagd/demo.flagd.json
 
-.PHONY: dev up lab down logs seed flag eval replay
+.PHONY: dev up lab down logs seed token flag eval replay
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -24,6 +24,9 @@ logs: ## Follow logs; one service with S=firebreak
 seed: ## Wipe Sevline's database and load demo data
 	$(COMPOSE) exec -e NODE_ENV=development sevline-api node scripts/seed.js
 
+token: ## Issue a Sevline service token for Firebreak (prints it once)
+	$(COMPOSE) exec -e NODE_ENV=development sevline-api node scripts/create-service-token.js $(ARGS)
+
 flag: ## List fault flags, or set one: make flag KEY=paymentFailure VALUE=100%
 	@python3 infra/otel-demo/set_flag.py $(KEY) $(VALUE)
 
@@ -37,6 +40,7 @@ eval:
 infra/.env:
 	@sed -e "s/^JWT_SECRET=.*/JWT_SECRET=$$(openssl rand -hex 32)/" \
 	     -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$$(openssl rand -hex 16)/" \
+	     -e "s/^WEBHOOK_SECRET=.*/WEBHOOK_SECRET=$$(openssl rand -hex 32)/" \
 	     infra/.env.example > $@
 	@echo "created $@ with random secrets"
 

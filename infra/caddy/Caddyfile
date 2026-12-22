@@ -4,11 +4,13 @@
 		reverse_proxy sevline-api:4000
 	}
 
-	# Signed-in users only. /api/auth/check arrives in Session 2; until then every request here is
-	# refused, which is the safe default.
+	# Signed-in users only: Caddy asks Sevline first, and any non-2xx answer blocks the
+	# request, so a broken or stopped Sevline fails closed.
 	handle /agent/* {
 		forward_auth sevline-api:4000 {
 			uri /api/auth/check
+			# Pass who it is through to Firebreak, so it never parses the session cookie.
+			copy_headers X-Sevline-User X-Sevline-Role
 		}
 		reverse_proxy firebreak:8000 {
 			# Send server-sent events straight through instead of buffering them.

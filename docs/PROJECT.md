@@ -230,7 +230,8 @@ Sevline is an npm workspace with `packages/shared/`, `apps/sevline-api/` and
 - **Append-only timeline:** `TimelineEvent` blocks updates and deletes at the model level.
 - **Roles:** `reporter` and `responder`. Sign-ups are always reporters.
 - **One error shape:** `{ error: { code, message, details? } }` (400 / 403 / 409 / 422).
-- **Known limitations to fix:** no transactions, polling instead of push, no service accounts.
+- **Known limitations to fix:** ~~no transactions, polling instead of push, no service accounts~~ —
+  all three were fixed in Session 2. The client still polls until Session 4 moves it onto SSE.
 
 ## 7. Sevline changes for Firebreak
 
@@ -566,3 +567,9 @@ Record real values here as they're discovered:
 | 2026-12-21 | The demo shop is served on `localhost:8080`, not under `/shop` | Its Next.js app loads assets from the site root, so a path prefix breaks it |
 | 2026-12-21 | The lab is trimmed: no Kafka, accounting, fraud-detection, Grafana, flagd-ui, OpAMP, telemetry docs or browser load; Jaeger and the load generator have lower limits | Upstream limits add up to about 8.3 GB; the dev Mac has 8 GB and Docker 3.8 GB. The lab runs locally because there is no budget for a cloud machine |
 | 2026-12-21 | Upstream demo files are copied unmodified; all changes are in `overrides.yml` and `otelcol-firebreak.yml` | Upgrades become a clean diff |
+| 2026-12-22 | Permissions live in one capability table in `@sevline/shared`, not as role checks on routes | "Agents never get write access" has to be checkable in one place |
+| 2026-12-22 | The agent is a real user (role `agent`) authenticated by a hashed service token, not a bypass path | Its work lands in the same timeline and audit trail as a person's, and a token can be revoked instantly |
+| 2026-12-22 | Webhooks go through a transactional outbox with a polling worker, not an inline POST | An approval must be recorded even when Firebreak is down, which an inline POST cannot promise |
+| 2026-12-22 | Only four events are sent to Firebreak (`action.approved`, `action.rejected`, `incident.status_changed`, `postmortem_draft.accepted`) | A webhook per timeline row is noise; the agent can read the incident for the rest |
+| 2026-12-22 | SSE fan-out is in-process for now, with the limitation recorded | Sevline runs as one instance; a change stream or Redis pub/sub is only needed when it does not |
+| 2026-12-22 | `aiStatus` is written by the agent, but `status` never is | Display state is the agent's; the incident's real state stays the human's |

@@ -52,15 +52,15 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] Stub `firebreak` FastAPI with `/health` and an `/alerts/alertmanager` that logs payloads.
       Prove that turning on a fault flag produces an alert at the stub.
 
-## Session 2: Sevline API for agents ⬜
-- [ ] Transactions: incident/action change + TimelineEvent + WebhookDelivery in one transaction.
-- [ ] `agent` role, `ServiceToken` model, bearer auth, a token-creation script, `/api/auth/check`.
-- [ ] Incident fields: `source`, `alertFingerprint` (idempotent create), `postmortemDraft`, `aiStatus`.
-- [ ] `ActionRequest` model and its endpoints (PROJECT.md §7.3), with CAS on the decision.
-- [ ] New timeline event types.
-- [ ] Webhook delivery worker (HMAC signing, retries with backoff and jitter).
-- [ ] SSE `/api/incidents/:id/events`. Keep polling as a fallback in the client for now.
-- [ ] Update `packages/shared` schemas and the role rules. Agent permission checks live in one
+## Session 2: Sevline API for agents ✅
+- [x] Transactions: incident/action change + TimelineEvent + WebhookDelivery in one transaction.
+- [x] `agent` role, `ServiceToken` model, bearer auth, a token-creation script, `/api/auth/check`.
+- [x] Incident fields: `source`, `alertFingerprint` (idempotent create), `postmortemDraft`, `aiStatus`.
+- [x] `ActionRequest` model and its endpoints (PROJECT.md §7.3), with CAS on the decision.
+- [x] New timeline event types.
+- [x] Webhook delivery worker (HMAC signing, retries with backoff and jitter).
+- [x] SSE `/api/incidents/:id/events`. Keep polling as a fallback in the client for now.
+- [x] Update `packages/shared` schemas and the role rules. Agent permission checks live in one
       place.
 
 ## Session 3: UI redesign, foundations ⬜ (read docs/DESIGN.md)
@@ -158,6 +158,21 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 
 ## Open issues / follow-ups
 _(anything found but not fixed, with the session it belongs to)_
+- **Session 3:** the web app still checks `user.role === 'responder'` in three components. Switch
+  them to `can(role, capability)` from `@sevline/shared` during the redesign, so there is one
+  source of permission truth.
+- **Session 4:** the client still polls every 10s. `GET /api/incidents/:id/events` is live and
+  tested; move the incident page onto it and keep polling only as a fallback.
+- **Session 4:** `Timeline.jsx` has plain one-line labels for the ten new agent event types. They
+  need the agent styling from DESIGN.md, and the finding payload (`event.data`) is not rendered yet.
+- **Session 6:** the SSE fan-out is an in-process `EventEmitter`, so a second API replica would
+  leave watchers missing events until they reconnect. Needs a Mongo change stream or Redis pub/sub
+  before Sevline runs more than one instance.
+- **Session 8:** `POST /webhooks/sevline` on Firebreak is a stub: it verifies the HMAC, checks the
+  timestamp window and dedupes in memory, then only logs. Its dedupe set must move to Redis, and
+  the handler must call `Command(resume=...)`.
+- **Session 8:** nothing expires an ActionRequest yet. `expired` is in the state machine but no
+  job moves a stale `proposed` action into it.
 - **Sessions 5 to 10:** the lab fits in Docker's 3.8 GB with about 0.8 GB to spare, but it makes the
   8 GB Mac slow. Run it only when needed and `make down` afterwards. There is no spare room for the
   MCP servers and agents to be memory-hungry.
@@ -216,3 +231,49 @@ _(newest at the bottom; format below)_
   `/health` on Firebreak is liveness only until it uses its databases (Session 6).
 - Data: the old Sevline demo database was deleted at the owner's request.
 - Next: Session 2.
+
+### Session 2: Sevline API for agents, 2026-12-22
+- Done: the whole machine-facing half of Sevline. Capability table with the `agent` role in
+  `@sevline/shared`; `ServiceToken` with bearer auth and a token script; `/api/auth/check` (so
+  Caddy's `forward_auth` on `/agent/*` now passes signed-in users through); `withTransaction` so
+  every change writes its timeline event and webhook row atomically; idempotent incident create on
+  `alertFingerprint` (unique partial index) and idempotent findings and action proposals;
+  `ActionRequest` with its state machine and CAS on the decision; ten new timeline event types;
+  the transactional outbox and its HMAC-signing delivery worker with backoff and jitter; SSE
+  `/api/incidents/:id/events` with `Last-Event-ID` catch-up. Added a stub
+  `POST /webhooks/sevline` to Firebreak that verifies the signature and dedupes, so the loop is
+  demonstrable now (Session 8 makes it resume the graph).
+- Files: `packages/shared/src/{roles,action,schemas,index}.js`;
+  `apps/sevline-api/src/{models/{ServiceToken,ActionRequest,WebhookDelivery,Incident,TimelineEvent,Counter}.js,
+  lib/{transaction,incidentEvents,sse}.js, middleware/{auth,rateLimits}.js,
+  services/{incidentService,actionService,outbox,webhookWorker}.js,
+  controllers/{incidentController,authController,streamController}.js,
+  routes/{incidentRoutes,authRoutes}.js, config/env.js, index.js, app.js}`;
+  `apps/sevline-api/scripts/create-service-token.js`;
+  `apps/firebreak/src/firebreak/api/webhooks.py`; `apps/sevline-web/src/components/Timeline.jsx`;
+  `infra/{docker-compose.yml,.env.example,caddy/Caddyfile}`; `Makefile`;
+  `apps/sevline-api/.env.example`.
+- How to run / see it: `make up`, then `make token` and paste the printed value into
+  `SEVLINE_SERVICE_TOKEN` in `infra/.env`. Sign in at http://localhost as
+  `priya@sevline.dev` / `sevline-demo`. Agent calls:
+  `curl -H "Authorization: Bearer <token>" -H 'content-type: application/json' -X POST
+  localhost/api/incidents -d '{...,"source":"firebreak","alertFingerprint":"x"}'`.
+  Live timeline: `curl -N -b cookies.txt localhost/api/incidents/<id>/events`.
+  Webhooks arriving: `make logs S=firebreak`.
+- Checked (against the real compose stack, with transactions on and no fallback warning):
+  three parallel creates with one fingerprint → `201 200 200`, one incident; the same `findingId`
+  and the same `idempotencyKey` posted twice → one row, `created:false` the second time; the agent
+  token gets `FORBIDDEN` on `/transitions`, `/commander`, `/postmortem` and `/decision`; rejecting
+  without a reason is a 400; a stale version is a 409; two parallel approvals → one 200, one 409,
+  exactly one `action_approved` event; `verified → executing` is refused as
+  `INVALID_ACTION_TRANSITION`; draft written, accept refused before `resolved`, accepted after,
+  then the SEV2 closes; writes to a closed incident are refused. Webhooks: `action.approved`
+  delivered and HMAC-verified by Firebreak; with Firebreak stopped a rejection still returns 200
+  and the delivery retried to `attempts=5` before draining on restart; a bad signature is 401, a
+  400s-old timestamp is 400, a repeated delivery id is ignored. SSE: live note, commander and
+  finding events, plus `Last-Event-ID` replaying exactly the two missed events.
+  `/agent/*` is 401 anonymous and reaches Firebreak with a session.
+- Left half-done: nothing in this session's list. Firebreak's webhook handler only logs (Session 8),
+  and the client still polls (Session 4). Ruff could not be run locally (no `uv` on this machine);
+  the Python file was checked by running it in the container.
+- Next: Session 3 (UI redesign foundations). Read `docs/DESIGN.md` first.

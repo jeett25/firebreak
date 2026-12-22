@@ -1,5 +1,11 @@
 import mongoose from 'mongoose';
-import { SEVERITIES, STATUSES } from '@sevline/shared';
+import {
+  AI_STATUSES,
+  INCIDENT_SOURCES,
+  OPEN_STATUSES,
+  SEVERITIES,
+  STATUSES,
+} from '@sevline/shared';
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -21,6 +27,18 @@ const postmortemSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const draftSchema = new mongoose.Schema(
+  {
+    summary: { type: String, default: '' },
+    rootCause: { type: String, default: '' },
+    impact: { type: String, default: '' },
+    actionItems: { type: [actionItemSchema], default: [] },
+    generatedBy: { type: String, default: 'firebreak' },
+    generatedAt: Date,
+  },
+  { _id: false },
+);
+
 const incidentSchema = new mongoose.Schema(
   {
     number: { type: Number, required: true, unique: true },
@@ -37,6 +55,13 @@ const incidentSchema = new mongoose.Schema(
     resolvedAt: { type: Date, default: null },
     closedAt: { type: Date, default: null },
     postmortem: { type: postmortemSchema, default: null },
+    // Firebreak's draft. Separate from `postmortem` on purpose: a draft must never
+    // satisfy the SEV1/SEV2 close rule, which only a human-written postmortem can.
+    postmortemDraft: { type: draftSchema, default: null },
+    source: { type: String, enum: INCIDENT_SOURCES, default: 'human' },
+    // Alertmanager's fingerprint for the alert that opened this incident.
+    alertFingerprint: { type: String, default: null },
+    aiStatus: { type: String, enum: AI_STATUSES, default: 'idle' },
     // Our own version counter for optimistic concurrency (see incidentService.casUpdate).
     version: { type: Number, default: 0 },
   },
@@ -45,6 +70,19 @@ const incidentSchema = new mongoose.Schema(
 
 incidentSchema.index({ status: 1, severity: 1, createdAt: -1 });
 incidentSchema.index({ createdAt: -1 });
+// One open incident per alert fingerprint. The uniqueness is enforced by the database,
+// so two alert copies racing in parallel cannot both create an incident: the loser gets
+// a duplicate-key error and the service returns the existing incident instead.
+incidentSchema.index(
+  { alertFingerprint: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      alertFingerprint: { $type: 'string' },
+      status: { $in: OPEN_STATUSES },
+    },
+  },
+);
 
 incidentSchema.virtual('key').get(function () {
   return `INC-${this.number}`;

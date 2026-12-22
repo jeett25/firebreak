@@ -16,7 +16,18 @@ const limiter = (limit, windowMinutes, message, extra = {}) =>
   });
 
 // General ceiling for any one client, generous enough for the UI's polling.
-export const apiLimiter = limiter(600, 15, 'Too many requests. Slow down and try again shortly');
+// Two exemptions, both for traffic that is not a browser:
+//  - `/api/auth/check` is Caddy asking on every /agent request, so limiting it
+//    would throttle the reverse proxy rather than any user.
+//  - a bearer token is a machine with a credential we issued; it is authenticated
+//    per request and revocable, and one busy investigation posts many findings
+//    from the single Firebreak IP.
+export const apiLimiter = limiter(600, 15, 'Too many requests. Slow down and try again shortly', {
+  skip: (req) =>
+    isTest ||
+    req.path === '/auth/check' ||
+    (req.get('authorization') ?? '').toLowerCase().startsWith('bearer '),
+});
 
 // Password guessing from one address.
 export const authIpLimiter = limiter(20, 15, 'Too many attempts. Try again in a few minutes');

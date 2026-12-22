@@ -67,6 +67,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in infra/.env}
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost}
       TRUST_PROXY: 1 # Caddy
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET in infra/.env}
+      FIREBREAK_WEBHOOK_URL: http://firebreak:8000/webhooks/sevline
     healthcheck:
       test: ['CMD', 'wget', '-qO/dev/null', 'http://127.0.0.1:4000/api/health']
       <<: *timing
@@ -128,6 +130,11 @@ services:
     build:
       context: ../apps/firebreak
     restart: unless-stopped
+    environment:
+      # Internal name, not through Caddy: the agent's calls never leave the network.
+      SEVLINE_URL: http://sevline-api:4000
+      SEVLINE_SERVICE_TOKEN: ${SEVLINE_SERVICE_TOKEN:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET in infra/.env}
     healthcheck:
       test:
         - CMD

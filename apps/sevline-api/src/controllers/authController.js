@@ -38,3 +38,12 @@ export function logout(_req, res) {
 export function me(req, res) {
   res.json({ user: req.user });
 }
+
+// Caddy's forward_auth calls this before proxying anything under /agent. Any
+// non-2xx answer blocks the request, so a broken check fails closed.
+// The headers let Firebreak know who is asking without parsing the cookie itself.
+export function check(req, res) {
+  res.set('X-Sevline-User', String(req.user._id));
+  res.set('X-Sevline-Role', req.user.role);
+  res.status(204).end();
+}

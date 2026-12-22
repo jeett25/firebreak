@@ -11,7 +11,7 @@ import { logger } from './lib/logger.js';
 import { errorHandler, notFoundRoute } from './middleware/errorHandler.js';
 import { apiLimiter } from './middleware/rateLimits.js';
 import { authRoutes } from './routes/authRoutes.js';
-import { incidentRoutes, statsRoutes } from './routes/incidentRoutes.js';
+import { actionRoutes, incidentRoutes, statsRoutes } from './routes/incidentRoutes.js';
 
 const clientDist = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -38,6 +38,7 @@ export function createApp() {
   app.use('/api', apiLimiter);
   app.use('/api/auth', authRoutes);
   app.use('/api/incidents', incidentRoutes);
+  app.use('/api/actions', actionRoutes);
   app.use('/api/stats', statsRoutes);
   app.use('/api', notFoundRoute);
 

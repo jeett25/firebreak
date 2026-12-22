@@ -9,6 +9,29 @@ export const EVENT_TYPES = [
   'edited',
   'note',
   'postmortem_updated',
+  // Firebreak events. The UI styles these differently from human ones.
+  'agent_finding',
+  'action_proposed',
+  'action_approved',
+  'action_rejected',
+  'action_executed',
+  'action_verified',
+  'action_failed',
+  'action_undone',
+  'postmortem_drafted',
+  'ai_escalated',
+];
+
+// Types only a machine writes. Used by the UI to pick the agent styling.
+export const AGENT_EVENT_TYPES = [
+  'agent_finding',
+  'action_proposed',
+  'action_executed',
+  'action_verified',
+  'action_failed',
+  'action_undone',
+  'postmortem_drafted',
+  'ai_escalated',
 ];
 
 const timelineEventSchema = new mongoose.Schema(
@@ -19,6 +42,9 @@ const timelineEventSchema = new mongoose.Schema(
     from: String,
     to: String,
     body: String,
+    // Structured payload for agent events: the finding, or the action id and type.
+    // Free text stays in `body` so the plain timeline keeps working unchanged.
+    data: { type: mongoose.Schema.Types.Mixed, default: undefined },
   },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );
