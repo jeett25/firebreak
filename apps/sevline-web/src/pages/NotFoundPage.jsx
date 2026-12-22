@@ -13,3 +13,5 @@ export function NotFoundPage({ message = 'This page does not exist.' }) {
     </div>
   );
 }
+
+export default NotFoundPage;

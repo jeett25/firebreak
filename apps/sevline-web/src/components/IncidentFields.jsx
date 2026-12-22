@@ -1,4 +1,4 @@
-import { SEVERITIES, SEVERITY_INFO } from '@sevline/shared';
+import { SEVERITIES, SEVERITY_INFO } from '@sevline/shared/incident.js';
 import { FieldError } from './FormError.jsx';
 
 // Shared by "Report incident" and "Edit details" so both forms look and
@@ -8,12 +8,12 @@ export function IncidentFields({ values, onChange, errors, severityLocked }) {
   return (
     <>
       <div>
-        <label htmlFor="title" className="label">
+        <label htmlFor="title" className="mb-1 block text-sm font-medium text-ink">
           What is broken?
         </label>
         <input
           id="title"
-          className="field"
+          className="w-full rounded-[var(--radius-control)] border border-line bg-sunken px-2.5 py-1.5 text-base text-ink placeholder:text-subtle hover:border-line-strong focus:border-accent focus:outline-none aria-invalid:border-sev1"
           maxLength={120}
           value={values.title}
           onChange={set('title')}
@@ -25,7 +25,7 @@ export function IncidentFields({ values, onChange, errors, severityLocked }) {
       </div>
 
       <fieldset>
-        <legend className="label">Severity</legend>
+        <legend className="mb-1 block text-sm font-medium text-ink">Severity</legend>
         <div className="grid gap-1.5 sm:grid-cols-2">
           {SEVERITIES.map((sev) => (
             <label
@@ -59,12 +59,12 @@ export function IncidentFields({ values, onChange, errors, severityLocked }) {
       </fieldset>
 
       <div>
-        <label htmlFor="services" className="label">
+        <label htmlFor="services" className="mb-1 block text-sm font-medium text-ink">
           Affected services
         </label>
         <input
           id="services"
-          className="field"
+          className="w-full rounded-[var(--radius-control)] border border-line bg-sunken px-2.5 py-1.5 text-base text-ink placeholder:text-subtle hover:border-line-strong focus:border-accent focus:outline-none aria-invalid:border-sev1"
           value={values.services}
           onChange={set('services')}
           placeholder="checkout-api, eu-west-lb"
@@ -78,14 +78,14 @@ export function IncidentFields({ values, onChange, errors, severityLocked }) {
       </div>
 
       <div>
-        <label htmlFor="description" className="label">
+        <label htmlFor="description" className="mb-1 block text-sm font-medium text-ink">
           Details <span className="font-normal text-muted">(optional)</span>
         </label>
         <textarea
           id="description"
           rows={4}
           maxLength={4000}
-          className="field"
+          className="w-full rounded-[var(--radius-control)] border border-line bg-sunken px-2.5 py-1.5 text-base text-ink placeholder:text-subtle hover:border-line-strong focus:border-accent focus:outline-none aria-invalid:border-sev1"
           value={values.description}
           onChange={set('description')}
           placeholder="Since when, who is affected, error messages, links to dashboards"

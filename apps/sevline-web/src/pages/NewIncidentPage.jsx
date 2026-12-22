@@ -5,6 +5,7 @@ import { fieldErrors } from '../api/client.js';
 import { useCreateIncident } from '../api/incidents.js';
 import { FormError } from '../components/FormError.jsx';
 import { IncidentFields, parseServices } from '../components/IncidentFields.jsx';
+import { Button } from '../ui/Button.jsx';
 
 export function NewIncidentPage() {
   const navigate = useNavigate();
@@ -43,10 +44,12 @@ export function NewIncidentPage() {
       <form onSubmit={submit} className="panel space-y-4 p-5" noValidate>
         <IncidentFields values={values} onChange={setValues} errors={errors} />
         <FormError error={create.error} />
-        <button className="btn-primary" disabled={create.isPending}>
+        <Button type="submit" variant="primary" size="md" loading={create.isPending}>
           {create.isPending ? 'Reporting…' : 'Report incident'}
-        </button>
+        </Button>
       </form>
     </div>
   );
 }
+
+export default NewIncidentPage;

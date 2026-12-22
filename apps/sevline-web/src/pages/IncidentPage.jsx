@@ -1,100 +1,147 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { can } from '@sevline/shared/roles.js';
+import { useCallback, useState } from 'react';
+import { useParams } from 'react-router';
 import { fieldErrors } from '../api/client.js';
 import { useIncident, useUpdateIncident } from '../api/incidents.js';
+import { useIncidentStream } from '../api/useIncidentStream.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { ActionsPanel } from '../components/ActionsPanel.jsx';
-import { SeverityBadge, StatusLabel } from '../components/Badges.jsx';
 import { IncidentFields, parseServices } from '../components/IncidentFields.jsx';
 import { MutationError } from '../components/MutationError.jsx';
 import { Postmortem } from '../components/PostmortemForm.jsx';
-import { StatusStrip } from '../components/StatusStrip.jsx';
 import { Timeline } from '../components/Timeline.jsx';
-import { formatDateTime, formatDuration } from '../lib/format.js';
+import { InvestigationPanel } from '../components/agent/InvestigationPanel.jsx';
+import { ApprovalList } from '../components/approval/index.js';
+import { DetailsRail } from '../components/incident/DetailsRail.jsx';
+import { IncidentHeader } from '../components/incident/IncidentHeader.jsx';
+import { Button } from '../ui/Button.jsx';
+import { Skeleton } from '../ui/Skeleton.jsx';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/Tabs.jsx';
 import { NotFoundPage } from './NotFoundPage.jsx';
 
 export function IncidentPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const { data, error, isPending } = useIncident(id);
+  // Events are pushed into the same query entry `useIncident` reads from, so the page
+  // has one source of truth whether a change arrived by push or by refetch.
+  const { status: streamStatus } = useIncidentStream(id, { enabled: !error });
   const [editing, setEditing] = useState(false);
 
-  if (isPending) return <p className="text-sm text-muted">Loading incident…</p>;
+  // An evidence chip anywhere on the page scrolls to the finding in the timeline.
+  const scrollToFinding = useCallback((findingId) => {
+    const target =
+      document.getElementById(`finding-${findingId}`) ??
+      document.getElementById(`fb-finding-${findingId}`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // A ring rather than a background flash: the row keeps its own colours, and the
+    // highlight has to survive being read twice in a row.
+    target.animate(
+      [{ boxShadow: '0 0 0 2px var(--c-accent)' }, { boxShadow: '0 0 0 2px transparent' }],
+      { duration: 1400, easing: 'var(--ease-out)' },
+    );
+  }, []);
+
+  if (isPending) return <IncidentSkeleton />;
   if (error?.status === 404) return <NotFoundPage message="This incident does not exist." />;
   if (error) return <p className="text-sm text-sev1">{error.message}</p>;
 
   const { incident, timeline } = data;
-  const canEdit = user.role === 'responder' && incident.status !== 'closed';
-  const since = new Date(incident.createdAt).getTime();
-  const facts = [
-    ['Reported by', incident.reportedBy?.name],
-    ['Commander', incident.commander?.name ?? 'Nobody yet'],
-    ['Opened', formatDateTime(incident.createdAt)],
-    [
-      'Time to acknowledge',
-      incident.acknowledgedAt && formatDuration(new Date(incident.acknowledgedAt) - since),
-    ],
-    [
-      'Time to resolve',
-      incident.resolvedAt && formatDuration(new Date(incident.resolvedAt) - since),
-    ],
-  ];
+  const canEdit = can(user.role, 'incident:edit') && incident.status !== 'closed';
 
   return (
-    <div>
-      <Link to="/incidents" className="text-sm text-muted hover:text-ink">
-        Back to incidents
-      </Link>
+    <div className="min-w-0">
+      <IncidentHeader
+        incident={incident}
+        timeline={timeline}
+        actions={
+          canEdit &&
+          !editing && (
+            <Button variant="secondary" onClick={() => setEditing(true)}>
+              Edit details
+            </Button>
+          )
+        }
+      />
 
-      <header className="mt-2 mb-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <SeverityBadge severity={incident.severity} />
-          <span className="text-sm text-muted">{incident.key}</span>
-          <StatusLabel status={incident.status} />
-        </div>
-        <h1 className="mt-1.5 text-2xl font-semibold">{incident.title}</h1>
-        <p className="mt-1 text-sm text-muted">{incident.services.join(', ')}</p>
-        <div className="mt-4">
-          <StatusStrip incident={incident} timeline={timeline} />
-        </div>
-      </header>
+      {/* The approval card sits at the top of the main column, not inside the
+          investigation panel as DESIGN.md §4 sketches it. It is the one thing on this
+          page that blocks on a person, and a rail is where things go to be ignored. */}
+      <div className="mb-5">
+        <ApprovalList incident={incident} onEvidenceClick={scrollToFinding} />
+      </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-        <div className="min-w-0 space-y-6">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid min-w-0 content-start gap-5">
           {editing ? (
             <EditIncident incident={incident} onDone={() => setEditing(false)} />
           ) : (
             incident.description && (
-              <p className="max-w-prose text-sm whitespace-pre-wrap">{incident.description}</p>
+              <p className="max-w-prose text-sm whitespace-pre-wrap text-ink/85">
+                {incident.description}
+              </p>
             )
           )}
-          <Postmortem key={incident.status} incident={incident} />
-          <Timeline incident={incident} timeline={timeline} />
+
+          {/* Tabs rather than two stacked streams: the timeline is the record and the
+              investigation is the working-out, and an incident page is long enough. */}
+          <Tabs defaultValue="timeline">
+            <TabsList>
+              <TabsTrigger value="timeline" count={timeline.length}>
+                Timeline
+              </TabsTrigger>
+              <TabsTrigger value="investigation">Investigation</TabsTrigger>
+              {(incident.postmortem ||
+                incident.postmortemDraft ||
+                incident.status === 'resolved') && (
+                <TabsTrigger value="postmortem">Postmortem</TabsTrigger>
+              )}
+            </TabsList>
+
+            <TabsContent value="timeline" className="pt-4">
+              <Timeline
+                incident={incident}
+                timeline={timeline}
+                streamStatus={streamStatus}
+                onEvidenceClick={scrollToFinding}
+              />
+            </TabsContent>
+            <TabsContent value="investigation" className="pt-4">
+              <InvestigationPanel incidentId={incident.id} aiStatus={incident.aiStatus} />
+            </TabsContent>
+            <TabsContent value="postmortem" className="pt-4">
+              <Postmortem key={incident.status} incident={incident} />
+            </TabsContent>
+          </Tabs>
         </div>
 
-        <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
-          <div className="panel p-4">
-            <ActionsPanel incident={incident} />
-            {incident.status === 'closed' && (
-              <p className="text-sm text-muted">
-                Closed {formatDateTime(incident.closedAt)}. This incident is read-only.
-              </p>
-            )}
-          </div>
-          <dl className="panel divide-y divide-line text-sm">
-            {facts.map(([label, value]) => (
-              <div key={label} className="flex justify-between gap-3 px-4 py-2">
-                <dt className="text-muted">{label}</dt>
-                <dd className="text-right">{value || '–'}</dd>
-              </div>
-            ))}
-          </dl>
-          {canEdit && !editing && (
-            <button className="btn-secondary w-full" onClick={() => setEditing(true)}>
-              Edit details
-            </button>
+        <aside className="grid content-start gap-4 xl:sticky xl:top-18 xl:self-start">
+          {incident.status !== 'closed' && (
+            <div className="panel p-3.5">
+              <ActionsPanel incident={incident} />
+            </div>
           )}
+          <DetailsRail incident={incident} />
         </aside>
+      </div>
+    </div>
+  );
+}
+
+function IncidentSkeleton() {
+  return (
+    <div className="grid gap-5" role="status" aria-label="Loading incident">
+      <Skeleton className="h-4 w-24" />
+      <div className="grid gap-2">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-6 w-2/3" />
+        <Skeleton className="h-3 w-48" />
+      </div>
+      <Skeleton className="h-2.5" />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <Skeleton className="h-80" />
+        <Skeleton className="h-56" />
       </div>
     </div>
   );
@@ -128,7 +175,7 @@ function EditIncident({ incident, onDone }) {
   }
 
   return (
-    <form onSubmit={submit} className="panel space-y-4 p-4" noValidate>
+    <form onSubmit={submit} className="panel grid gap-4 p-4" noValidate>
       <IncidentFields
         values={values}
         onChange={setValues}
@@ -137,13 +184,15 @@ function EditIncident({ incident, onDone }) {
       />
       <MutationError mutation={update} incidentId={incident.id} />
       <div className="flex gap-2">
-        <button className="btn-primary" disabled={update.isPending}>
-          {update.isPending ? 'Saving…' : 'Save changes'}
-        </button>
-        <button type="button" className="btn-secondary" onClick={onDone}>
+        <Button type="submit" variant="primary" size="md" loading={update.isPending}>
+          Save changes
+        </Button>
+        <Button type="button" variant="ghost" size="md" onClick={onDone}>
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );
 }
+
+export default IncidentPage;

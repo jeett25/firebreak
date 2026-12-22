@@ -1,7 +1,9 @@
-import { TRANSITIONS, checkTransition } from '@sevline/shared';
+import { TRANSITIONS, checkTransition } from '@sevline/shared/incident.js';
 import { useState } from 'react';
 import { useTakeCommand, useTransition } from '../api/incidents.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { Button } from '../ui/Button.jsx';
+import { Textarea } from '../ui/Input.jsx';
 import { MutationError } from './MutationError.jsx';
 
 const ACTION_LABEL = {
@@ -45,25 +47,26 @@ export function ActionsPanel({ incident }) {
   return (
     <div className="space-y-3">
       {!isCommander && (
-        <button
-          className={incident.commander ? 'btn-secondary w-full' : 'btn-primary w-full'}
-          disabled={take.isPending}
+        <Button
+          variant={incident.commander ? 'secondary' : 'primary'}
+          size="md"
+          className="w-full"
+          loading={take.isPending}
           onClick={() => take.mutate({ version: incident.version })}
         >
           {incident.commander ? 'Take over command' : 'Take command'}
-        </button>
+        </Button>
       )}
       <MutationError mutation={take} incidentId={incident.id} />
 
       <div>
-        <label htmlFor="transition-note" className="label">
+        <label htmlFor="transition-note" className="mb-1 block text-sm font-medium text-ink">
           Note for the timeline <span className="font-normal text-muted">(optional)</span>
         </label>
-        <textarea
+        <Textarea
           id="transition-note"
           rows={2}
           maxLength={2000}
-          className="field"
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="Why are you changing the status?"
@@ -74,25 +77,30 @@ export function ActionsPanel({ incident }) {
         const check = checkTransition(incident, to);
         return (
           <div key={to}>
-            <button
-              className="btn-primary w-full"
-              disabled={!check.ok || move.isPending}
+            <Button
+              variant="primary"
+              size="md"
+              className="w-full"
+              disabled={!check.ok}
+              loading={move.isPending}
               onClick={() => go(to)}
             >
               {ACTION_LABEL[to]}
-            </button>
+            </Button>
             {!check.ok && <p className="mt-1 text-xs text-muted">{check.message}</p>}
           </div>
         );
       })}
       {back && (
-        <button
-          className="btn-secondary w-full"
-          disabled={move.isPending}
+        <Button
+          variant="secondary"
+          size="md"
+          className="w-full"
+          loading={move.isPending}
           onClick={() => go('investigating')}
         >
           {backLabel(incident.status)}
-        </button>
+        </Button>
       )}
       <MutationError mutation={move} incidentId={incident.id} />
     </div>

@@ -35,6 +35,10 @@ const draftSchema = new mongoose.Schema(
     actionItems: { type: [actionItemSchema], default: [] },
     generatedBy: { type: String, default: 'firebreak' },
     generatedAt: Date,
+    // Who put this draft in front of themselves to edit. Accepting is an audit fact,
+    // not a postmortem: `postmortem` stays empty until a human saves it.
+    acceptedBy: { type: ObjectId, ref: 'User', default: null },
+    acceptedAt: { type: Date, default: null },
   },
   { _id: false },
 );

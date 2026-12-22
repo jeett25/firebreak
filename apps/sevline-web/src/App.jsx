@@ -1,27 +1,49 @@
-import { Navigate, Route, Routes } from 'react-router';
+import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { RequireAuth } from './auth/RequireAuth.jsx';
-import { Layout } from './components/Layout.jsx';
-import { IncidentPage } from './pages/IncidentPage.jsx';
-import { IncidentsPage } from './pages/IncidentsPage.jsx';
-import { LoginPage } from './pages/LoginPage.jsx';
-import { NewIncidentPage } from './pages/NewIncidentPage.jsx';
-import { NotFoundPage } from './pages/NotFoundPage.jsx';
-import { RegisterPage } from './pages/RegisterPage.jsx';
+import { useAuth } from './auth/AuthContext.jsx';
+import { AppShell } from './shell/AppShell.jsx';
+import { RouteFallback } from './components/RouteFallback.jsx';
+
+/* Route-level code splitting (DESIGN.md §6). The landing page carries the animation
+   library and the marketing SVGs, and the incident detail page will carry the virtual
+   list and charts; neither belongs in the bundle someone downloads to read a table. */
+const LandingPage = lazy(() => import('./pages/LandingPage.jsx'));
+const IncidentsPage = lazy(() => import('./pages/IncidentsPage.jsx'));
+const IncidentPage = lazy(() => import('./pages/IncidentPage.jsx'));
+const NewIncidentPage = lazy(() => import('./pages/NewIncidentPage.jsx'));
+const LoginPage = lazy(() => import('./pages/LoginPage.jsx'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage.jsx'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
+
+/**
+ * `/` is the landing page for visitors and a redirect for anyone already signed in:
+ * a returning responder wants the incident list, not the marketing copy.
+ */
+function Root() {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <RouteFallback />;
+  if (user) return <Navigate to="/incidents" replace state={{ from: location.pathname }} />;
+  return <LandingPage />;
+}
 
 export function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route element={<RequireAuth />}>
-        <Route element={<Layout />}>
-          <Route index element={<Navigate to="/incidents" replace />} />
-          <Route path="/incidents" element={<IncidentsPage />} />
-          <Route path="/incidents/new" element={<NewIncidentPage />} />
-          <Route path="/incidents/:id" element={<IncidentPage />} />
-          <Route path="*" element={<NotFoundPage />} />
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
+        <Route path="/" element={<Root />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route element={<RequireAuth />}>
+          <Route element={<AppShell />}>
+            <Route path="/incidents" element={<IncidentsPage />} />
+            <Route path="/incidents/new" element={<NewIncidentPage />} />
+            <Route path="/incidents/:id" element={<IncidentPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
         </Route>
-      </Route>
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

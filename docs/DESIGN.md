@@ -39,26 +39,50 @@ value.
   tables. Use tabular figures for all numbers.
 - Scale: 12 / 13 / 14 / 16 / 20 / 24. Weights 400, 500 and 600 only.
 
-**Colour:**
-- neutrals: 11 steps
-- one brand accent, used sparingly: focus rings, primary button
-- severity: SEV1 red, SEV2 orange, SEV3 amber, SEV4 slate
-- status colours
-- risk tier: tier 0 neutral, tier 1 blue, tier 2 orange or red
-- live indicator
+**Colour (decided in Session 3): navy base, cream ink, coral accent.**
+Dark is the authoritative theme; light is a cream inversion of the same ramps.
+
+- **Structure:** navy canvas with lifted-navy surfaces (`canvas` → `surface` → `raised`,
+  plus `sunken` for inputs). Cream is the *text*, not the panels: large cream slabs glare
+  in a dark room, and this is a page people read at 2 a.m.
+- **Text:** cream `ink`, cool-grey `muted` and `subtle` so meta recedes behind content.
+- **Brand accent: coral.** Focus rings, the primary button, the selected-row tint and the
+  landing page. **It never appears as a chip or badge inside the incident table**, where it
+  would compete with the severity ramp.
+- **Severity:** SEV1 pink-leaning crimson, SEV2 orange, SEV3 amber, SEV4 slate. The ramp
+  separates by hue as well as lightness, which is what keeps it clear of the coral accent.
+  SEV1/SEV2 are filled, SEV3/SEV4 outlined.
+- **Status:** Sevline's existing meaning — investigating rose, identified amber,
+  monitoring blue, resolved green, closed slate.
+- **Risk tier:** tier 0 slate, tier 1 blue, tier 2 red.
+- **Live/streaming: cyan**, so "this is moving" is never read as "resolved" green.
+- Every badge carries its text, so colour is reinforcement and never the only signal.
 - Check contrast at WCAG AA in both themes.
 
 **Spacing:** a 4px base scale.
 
 **Radius:** 6px controls, 8px panels; never fully rounded except avatars and dots.
 
-**Motion:** 120–180ms ease-out for hovers and expands. No bouncing. Respect
-`prefers-reduced-motion`.
+**Motion:** 120–180ms ease-out for hovers and expands in the app; 280–600ms for the
+landing page only. No bouncing anywhere. The live indicator is the only looping
+animation in the app. Respect `prefers-reduced-motion` everywhere.
+
+**Two surfaces, two levels of expression (decided in Session 3).** The app is calm and
+dense per this document. The landing page at `/` is the one expressive surface: full
+scroll-driven animation, CSS 3D depth and an animated architecture diagram. The split is
+deliberate — animation inside the incident page would make a tool look like a demo. 3D is
+CSS and SVG only; no WebGL, so no route pays for a 3D engine.
 
 **Elevation:** borders for structure. One subtle shadow, only for floating layers (menus,
 dialogs, command palette).
 
 ## 4. Layout
+- **Landing page (`/`)**: the public explanation of the product. Signed-in users are
+  redirected to `/incidents`, so returning responders never land on marketing copy.
+  Sections: hero, the problem, how it works (the animated architecture diagram and the
+  nine steps from PROJECT.md §3), the agents and their real tools, the human approval
+  gate and the safety guarantees behind it, evals against ground truth, the stack.
+  It states no measured results until Session 10 produces them.
 - **App shell:**
   - narrow left sidebar: Incidents, Evals, Replays, Settings
   - top bar: breadcrumb, search, ⌘K, theme toggle, user

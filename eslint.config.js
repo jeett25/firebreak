@@ -6,7 +6,13 @@ export default [
   { ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**'] },
   js.configs.recommended,
   {
-    files: ['apps/sevline-api/**/*.js', 'packages/**/*.js', '*.js'],
+    files: [
+      'apps/sevline-api/**/*.js',
+      'packages/**/*.js',
+      // Build-time tooling that lives inside the web workspace but runs in Node.
+      'apps/sevline-web/scripts/**/*.mjs',
+      '*.js',
+    ],
     languageOptions: { globals: globals.node },
   },
   {

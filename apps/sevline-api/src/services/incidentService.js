@@ -373,27 +373,21 @@ export async function acceptPostmortemDraft(id, { version }, user) {
       );
     }
 
-    const { summary, rootCause, impact, actionItems } = incident.postmortemDraft.toObject();
+    if (incident.postmortemDraft.acceptedAt) {
+      throw ruleViolation('DRAFT_ALREADY_ACCEPTED', 'This draft has already been accepted');
+    }
+
     const updated = await casUpdate(
       incident,
       version,
-      {
-        postmortem: {
-          summary,
-          rootCause,
-          impact,
-          actionItems,
-          updatedBy: user._id,
-          updatedAt: new Date(),
-        },
-      },
+      { 'postmortemDraft.acceptedBy': user._id, 'postmortemDraft.acceptedAt': new Date() },
       session,
     );
     const event = await record(
       updated._id,
       user,
-      'postmortem_updated',
-      { body: 'Accepted the Firebreak draft' },
+      'postmortem_draft_accepted',
+      { body: 'Accepted the Firebreak draft for editing' },
       session,
     );
     await enqueueWebhook({

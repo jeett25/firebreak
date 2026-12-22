@@ -4,7 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./incident.js": "./src/incident.js",
+    "./action.js": "./src/action.js",
+    "./roles.js": "./src/roles.js",
+    "./schemas.js": "./src/schemas.js"
   },
   "scripts": {
     "test": "vitest run"

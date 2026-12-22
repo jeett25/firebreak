@@ -1,61 +1,267 @@
 @import 'tailwindcss';
 
-@theme {
+/* Tokens (docs/DESIGN.md §3). Dark is the authoritative theme: this is a tool people
+   open at 2am. Light is a cream inversion of the same ramps, finished in Session 12.
+
+   `@theme inline` makes each utility compile to `var(--c-*)` directly instead of
+   copying the value, which is what lets one `data-theme` attribute reskin the app. */
+@theme inline {
   --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: #eef1f4;
-  --color-surface: #ffffff;
-  --color-ink: #1b2430;
-  --color-muted: #5b6675;
-  --color-line: #d5dbe1;
-  --color-focus: #0f766e;
+  /* Structure */
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-raised: var(--c-raised);
+  --color-sunken: var(--c-sunken);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
 
-  --color-sev1: #9f1239;
-  --color-sev2: #c2410c;
-  --color-sev3: #a16207;
-  --color-sev4: #475467;
+  /* Text */
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-subtle: var(--c-subtle);
 
-  --color-st-investigating: #be123c;
-  --color-st-identified: #b45309;
-  --color-st-monitoring: #0369a1;
-  --color-st-resolved: #15803d;
-  --color-st-closed: #667085;
+  /* Brand accent. Focus rings, primary buttons, the live pulse and the landing page.
+     Never used as a chip in the incident table: there it would compete with severity. */
+  --color-accent: var(--c-accent);
+  --color-accent-hover: var(--c-accent-hover);
+  --color-accent-ink: var(--c-accent-ink);
+  --color-accent-soft: var(--c-accent-soft);
+
+  /* Severity. Pink-leaning at SEV1 and clearly orange at SEV2, so the ramp separates
+     by hue as well as lightness and stays apart from the coral accent. */
+  --color-sev1: var(--c-sev1);
+  --color-sev2: var(--c-sev2);
+  --color-sev3: var(--c-sev3);
+  --color-sev4: var(--c-sev4);
+
+  /* Status, keeping Sevline's existing meaning: red → amber → blue → green → grey. */
+  --color-st-investigating: var(--c-st-investigating);
+  --color-st-identified: var(--c-st-identified);
+  --color-st-monitoring: var(--c-st-monitoring);
+  --color-st-resolved: var(--c-st-resolved);
+  --color-st-closed: var(--c-st-closed);
+
+  /* Action risk tier */
+  --color-tier0: var(--c-tier0);
+  --color-tier1: var(--c-tier1);
+  --color-tier2: var(--c-tier2);
+
+  /* Live / streaming. Cyan, so "this is moving" is never mistaken for "resolved". */
+  --color-live: var(--c-live);
+
+  /* Type scale (DESIGN.md: 12/13/14/16/20/24, plus display sizes for the landing page) */
+  --text-2xs: 0.6875rem; /* 11px, uppercase meta only */
+  --text-xs: 0.75rem; /* 12 */
+  --text-sm: 0.8125rem; /* 13, table and panel base */
+  --text-base: 0.875rem; /* 14, body */
+  --text-md: 1rem; /* 16 */
+  --text-lg: 1.25rem; /* 20 */
+  --text-xl: 1.5rem; /* 24 */
+  --text-2xl: 2rem; /* 32, landing only */
+  --text-3xl: 2.75rem; /* 44, landing only */
+  --text-4xl: 3.75rem; /* 60, landing only */
+
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-feature: 12px; /* landing cards only */
+
+  /* Motion. 120–180ms for app interactions; the longer steps are for the landing page.
+     The easing is a soft overshoot-free decelerate: no bouncing anywhere. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 280ms;
+  --duration-scene: 600ms;
+}
+
+/* ---------- Dark (default) ---------- */
+:root {
+  color-scheme: dark;
+
+  --c-canvas: #0a1120;
+  --c-surface: #0f1829;
+  --c-raised: #152133;
+  --c-sunken: #070d19;
+  --c-line: #1e2b40;
+  --c-line-strong: #2b3b54;
+
+  --c-ink: #f2ebdf;
+  --c-muted: #93a1b5;
+  --c-subtle: #64748b;
+
+  --c-accent: #ff7a5c;
+  --c-accent-hover: #ff9077;
+  --c-accent-ink: #1a0d08;
+  --c-accent-soft: #ff7a5c1f;
+
+  --c-sev1: #ff2d55;
+  --c-sev2: #ffa336;
+  --c-sev3: #e5c158;
+  --c-sev4: #8094ad;
+
+  --c-st-investigating: #ff5c7a;
+  --c-st-identified: #f0b445;
+  --c-st-monitoring: #4da3ff;
+  --c-st-resolved: #3fd08a;
+  --c-st-closed: #7f93ad;
+
+  --c-tier0: #8094ad;
+  --c-tier1: #4da3ff;
+  --c-tier2: #ff2d55;
+
+  --c-live: #38d9e8;
+
+  --shadow-float: 0 1px 2px #00000040, 0 12px 32px -8px #00000073;
+}
+
+/* ---------- Light (cream inversion; polished in Session 12) ---------- */
+[data-theme='light'] {
+  color-scheme: light;
+
+  --c-canvas: #f4eee3;
+  --c-surface: #fdfaf4;
+  --c-raised: #ffffff;
+  --c-sunken: #e9e1d2;
+  --c-line: #ddd2c0;
+  --c-line-strong: #c4b6a0;
+
+  --c-ink: #141d2c;
+  --c-muted: #55637a;
+  --c-subtle: #7b8798;
+
+  --c-accent: #d9462a;
+  --c-accent-hover: #c03b21;
+  --c-accent-ink: #fff6f2;
+  --c-accent-soft: #d9462a1a;
+
+  --c-sev1: #c4193c;
+  --c-sev2: #b55309;
+  --c-sev3: #8a6a12;
+  --c-sev4: #4a5a72;
+
+  --c-st-investigating: #be123c;
+  --c-st-identified: #9a5b08;
+  --c-st-monitoring: #0b5fa5;
+  --c-st-resolved: #116b3a;
+  --c-st-closed: #5c6a7e;
+
+  --c-tier0: #4a5a72;
+  --c-tier1: #0b5fa5;
+  --c-tier2: #c4193c;
+
+  --c-live: #0d7f8c;
+
+  --shadow-float: 0 1px 2px #1f17081a, 0 12px 32px -8px #1f170833;
 }
 
 @layer base {
   html {
-    background: var(--color-canvas);
-    color: var(--color-ink);
+    background: var(--c-canvas);
+    color: var(--c-ink);
+    /* Numbers line up in columns: incident ids, durations, costs, counts. */
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    font-size: var(--text-base);
+    line-height: 1.5;
   }
   :focus-visible {
-    outline: 2px solid var(--color-focus);
+    outline: 2px solid var(--c-accent);
     outline-offset: 2px;
+    border-radius: 2px;
+  }
+  /* Theme swap should not animate every colour on the page at once. */
+  html[data-theme-switching] * {
+    transition: none !important;
+  }
+  ::selection {
+    background: var(--c-accent);
+    color: var(--c-accent-ink);
+  }
+  /* Scrollbars that match the chrome instead of punching a light hole in it. */
+  * {
+    scrollbar-color: var(--c-line-strong) transparent;
+    scrollbar-width: thin;
   }
 }
 
-@utility field {
-  @apply w-full rounded border border-line bg-surface px-2.5 py-1.5 text-sm placeholder:text-muted/70 focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none aria-invalid:border-sev1;
-}
-@utility label {
-  @apply mb-1 block text-sm font-medium;
-}
-@utility btn {
-  @apply inline-flex items-center justify-center gap-1.5 rounded px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
-}
-@utility btn-primary {
-  @apply btn bg-ink text-white hover:bg-ink/85;
-}
-@utility btn-secondary {
-  @apply btn border border-line bg-surface hover:bg-canvas;
-}
+/* ---------- Primitive utilities used by src/ui ---------- */
+
 @utility panel {
-  @apply rounded-md border border-line bg-surface;
+  @apply rounded-[var(--radius-panel)] border border-line bg-surface;
+}
+
+@utility hairline {
+  @apply border-line;
+}
+
+/* Monospace for ids, timestamps, PromQL, flag keys and log lines (DESIGN.md §3). */
+@utility mono {
+  @apply font-mono tabular-nums;
+}
+
+@utility meta {
+  @apply text-2xs font-medium tracking-[0.08em] text-subtle uppercase;
+}
+
+/* A dot that marks live state. The pulse is the one piece of looping motion in the
+   app, and it stops entirely under prefers-reduced-motion. */
+@utility live-dot {
+  @apply relative inline-flex size-1.5 rounded-full bg-live;
+}
+
+@keyframes live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--c-live) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes slide-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
   }
 }

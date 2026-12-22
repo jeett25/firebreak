@@ -1,82 +1,90 @@
-import { useState } from 'react';
+import { AGENT_EVENT_TYPES } from './timeline/eventTypes.js';
+import { useMemo, useState } from 'react';
 import { useAddNote } from '../api/incidents.js';
-import { STATUS_LABEL, formatDateTime } from '../lib/format.js';
+import { Button } from '../ui/Button.jsx';
+import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs.jsx';
+import { Textarea } from '../ui/Input.jsx';
+import { EmptyState } from '../ui/EmptyState.jsx';
 import { MutationError } from './MutationError.jsx';
+import { TimelineEntry } from './timeline/TimelineEntry.jsx';
 
-function describe(event) {
-  const who = event.actor?.name ?? 'Someone';
-  switch (event.type) {
-    case 'created':
-      return `${who} reported the incident as ${event.to}`;
-    case 'status_changed':
-      return `${who} moved it from ${STATUS_LABEL[event.from]} to ${STATUS_LABEL[event.to]}`;
-    case 'severity_changed':
-      return `${who} changed severity from ${event.from} to ${event.to}`;
-    case 'commander_assigned':
-      return `${who} took command`;
-    case 'edited':
-      return `${who} ${event.body.charAt(0).toLowerCase()}${event.body.slice(1)}`;
-    case 'postmortem_updated':
-      return `${who} updated the postmortem`;
-    // Firebreak's events. Plain labels for now; Session 4 gives them their own styling.
-    case 'agent_finding':
-      return `${who} (${event.data?.agent ?? 'agent'}) found something`;
-    case 'action_proposed':
-      return `${who} proposed ${event.data?.actionType ?? 'an action'}`;
-    case 'action_approved':
-      return `${who} approved ${event.data?.actionType ?? 'the action'}`;
-    case 'action_rejected':
-      return `${who} rejected ${event.data?.actionType ?? 'the action'}`;
-    case 'action_executed':
-      return `${who} ran ${event.data?.actionType ?? 'the action'}`;
-    case 'action_verified':
-      return `${who} verified the service recovered`;
-    case 'action_failed':
-      return `${who} reported the action failed`;
-    case 'action_undone':
-      return `${who} undid ${event.data?.actionType ?? 'the action'}`;
-    case 'postmortem_drafted':
-      return `${who} drafted a postmortem`;
-    case 'ai_escalated':
-      return `${who} escalated to a human`;
-    default:
-      return who;
-  }
-}
+/**
+ * Human and agent activity in one stream (DESIGN.md §4). One stream rather than two
+ * panels on purpose: the point of the product is that the agent's work sits in the same
+ * audit trail as a person's, so "who found this" is answered by reading down the page.
+ *
+ * Events arrive through `useIncidentStream`, which writes them into the same query cache
+ * entry this reads from, so a pushed event and a refetch cannot disagree.
+ */
+export function Timeline({ incident, timeline, streamStatus = 'connecting', onEvidenceClick }) {
+  const [filter, setFilter] = useState('all');
 
-export function Timeline({ incident, timeline }) {
+  const counts = useMemo(() => {
+    const agent = timeline.filter((e) => AGENT_EVENT_TYPES.includes(e.type)).length;
+    return { all: timeline.length, people: timeline.length - agent, firebreak: agent };
+  }, [timeline]);
+
+  const shown = useMemo(() => {
+    if (filter === 'all') return timeline;
+    const wantAgent = filter === 'firebreak';
+    return timeline.filter((e) => AGENT_EVENT_TYPES.includes(e.type) === wantAgent);
+  }, [timeline, filter]);
+
   return (
-    <section aria-labelledby="timeline-heading">
-      <h2 id="timeline-heading" className="mb-3 text-base font-semibold">
-        Timeline
-      </h2>
-      <ol className="relative border-l border-line pl-5">
-        {timeline.map((event) => (
-          <li key={event.id} className="relative pb-4 last:pb-2">
-            <span
-              className={`absolute top-1.5 -left-[25px] size-2 rounded-full ring-4 ring-canvas ${
-                event.type === 'note' ? 'bg-muted' : 'bg-ink'
-              }`}
-              aria-hidden
-            />
-            <p className="text-sm">
-              {event.type === 'note' ? (
-                <span className="font-medium">{event.actor?.name}</span>
-              ) : (
-                describe(event)
-              )}
-              <time className="ml-2 text-xs text-muted" dateTime={event.createdAt}>
-                {formatDateTime(event.createdAt)}
-              </time>
-            </p>
-            {event.body && event.type !== 'edited' && (
-              <p className="mt-1 max-w-prose text-sm whitespace-pre-wrap text-ink/85">
-                {event.body}
-              </p>
-            )}
-          </li>
-        ))}
-      </ol>
+    <section aria-labelledby="timeline-heading" className="min-w-0">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <h2 id="timeline-heading" className="text-md font-semibold">
+          Timeline
+        </h2>
+        <Tabs value={filter} onValueChange={setFilter}>
+          <TabsList className="border-b-0">
+            <TabsTrigger value="all" count={counts.all}>
+              All
+            </TabsTrigger>
+            <TabsTrigger value="people" count={counts.people}>
+              People
+            </TabsTrigger>
+            <TabsTrigger value="firebreak" count={counts.firebreak}>
+              Firebreak
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="panel">
+          <EmptyState
+            title={
+              filter === 'firebreak'
+                ? 'Firebreak has not touched this incident.'
+                : 'Nothing here yet.'
+            }
+            hint={
+              filter === 'firebreak'
+                ? 'Incidents opened by a person are not investigated automatically.'
+                : undefined
+            }
+          />
+        </div>
+      ) : (
+        <ol className="relative">
+          {/* One continuous rail behind the markers, rather than a border on each row:
+              a per-row border leaves a hairline gap at every boundary. */}
+          <span aria-hidden className="absolute top-2 bottom-2 left-[3.5px] w-px bg-line" />
+          {shown.map((event) => (
+            <TimelineEntry key={event.id} event={event} onEvidenceClick={onEvidenceClick} />
+          ))}
+        </ol>
+      )}
+
+      {/* A dropped stream is worth saying once, quietly: the page falls back to polling,
+          so it is stale by seconds rather than broken. */}
+      {streamStatus === 'offline' && (
+        <p className="mt-3 text-xs text-subtle">
+          Live updates are disconnected. This timeline is refreshing on a timer instead.
+        </p>
+      )}
+
       {incident.status !== 'closed' && <NoteForm incidentId={incident.id} />}
     </section>
   );
@@ -85,31 +93,34 @@ export function Timeline({ incident, timeline }) {
 function NoteForm({ incidentId }) {
   const [body, setBody] = useState('');
   const addNote = useAddNote(incidentId);
+  const empty = !body.trim();
 
-  function submit(e) {
-    e.preventDefault();
-    if (!body.trim()) return;
+  function submit(event) {
+    event.preventDefault();
+    if (empty || addNote.isPending) return;
     addNote.mutate({ body }, { onSuccess: () => setBody('') });
   }
 
   return (
-    <form onSubmit={submit} className="mt-2 space-y-2">
+    <form onSubmit={submit} className="mt-4 grid gap-2">
       <label htmlFor="note" className="sr-only">
         Add a note
       </label>
-      <textarea
+      <Textarea
         id="note"
         rows={2}
         maxLength={2000}
         value={body}
         onChange={(e) => setBody(e.target.value)}
-        placeholder="Add a note: what you checked, what you found, what you're trying next"
-        className="field"
+        placeholder="What you checked, what you found, what you're trying next"
       />
       <MutationError mutation={addNote} incidentId={incidentId} />
-      <button className="btn-secondary" disabled={!body.trim() || addNote.isPending}>
-        {addNote.isPending ? 'Adding…' : 'Add note'}
-      </button>
+      <div className="flex items-center gap-3">
+        <Button type="submit" variant="secondary" disabled={empty} loading={addNote.isPending}>
+          Add note
+        </Button>
+        <span className="text-xs text-subtle">{2000 - body.length} characters left</span>
+      </div>
     </form>
   );
 }

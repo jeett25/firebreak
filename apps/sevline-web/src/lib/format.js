@@ -36,3 +36,11 @@ export const STATUS_LABEL = {
   resolved: 'Resolved',
   closed: 'Closed',
 };
+
+// The long form for tooltips: the viewer's zone and UTC both spelled out, because at
+// 2am "14:03" is ambiguous and the engineer on the other end of the call is elsewhere.
+export const formatDateTimeLong = (date) =>
+  new Date(date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+
+export const formatUtc = (date) =>
+  `${new Date(date).toISOString().slice(0, 19).replace('T', ' ')} UTC`;

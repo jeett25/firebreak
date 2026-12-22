@@ -19,6 +19,7 @@ export const EVENT_TYPES = [
   'action_failed',
   'action_undone',
   'postmortem_drafted',
+  'postmortem_draft_accepted',
   'ai_escalated',
 ];
 

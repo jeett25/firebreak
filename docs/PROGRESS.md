@@ -63,23 +63,25 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] Update `packages/shared` schemas and the role rules. Agent permission checks live in one
       place.
 
-## Session 3: UI redesign, foundations ⬜ (read docs/DESIGN.md)
-- [ ] Design tokens (colour, type, spacing, radius, motion) and light/dark themes.
-- [ ] Base components: Button, Input, Select, Badge (severity/status), Table, Tabs, Dialog,
+## Session 3: UI redesign, foundations ✅ (read docs/DESIGN.md)
+- [x] Design tokens (colour, type, spacing, radius, motion) and light/dark themes.
+- [x] Base components: Button, Input, Select, Badge (severity/status), Table, Tabs, Dialog,
       Tooltip, Toast, Skeleton, EmptyState, Kbd.
-- [ ] App shell: sidebar, top bar, command palette (⌘K), keyboard shortcuts.
-- [ ] Redesign the sign-in page and the incident list (dense table, filters in the URL, stats strip).
-- [ ] Performance setup: route-level code splitting and a bundle size check script.
+- [x] App shell: sidebar, top bar, command palette (⌘K), keyboard shortcuts.
+- [x] Redesign the sign-in page and the incident list (dense table, filters in the URL, stats strip).
+- [x] **Added this session:** a public landing page at `/` explaining the product, with the
+      animated architecture diagram. The one expressive surface; the app stays calm.
+- [x] Performance setup: route-level code splitting and a bundle size check script.
 
-## Session 4: UI redesign, incident page ⬜ (read docs/DESIGN.md)
-- [ ] Incident detail layout: header, timeline, AI investigation panel, details rail.
-- [ ] Timeline on SSE, with agent events styled differently from human ones.
-- [ ] AI investigation panel against a **mock SSE stream** (fixture file), so it can be built
+## Session 4: UI redesign, incident page ✅ (read docs/DESIGN.md)
+- [x] Incident detail layout: header, timeline, AI investigation panel, details rail.
+- [x] Timeline on SSE, with agent events styled differently from human ones.
+- [x] AI investigation panel against a **mock SSE stream** (fixture file), so it can be built
       before the agents exist. It shows steps, tool calls (collapsible, with query and result
       preview), findings, ranked hypotheses with evidence chips, and a cost meter.
-- [ ] Approval card: action, params, tier, rationale, evidence, blast radius, undo plan, dry-run
+- [x] Approval card: action, params, tier, rationale, evidence, blast radius, undo plan, dry-run
       result. Approve has a confirm step for tier 2; reject needs a reason; 409 is handled.
-- [ ] Postmortem editor with "accept draft" and a diff between the draft and the human version.
+- [x] Postmortem editor with "accept draft" and a diff between the draft and the human version.
 
 ## Session 5: MCP servers ⬜
 - [ ] `mcp-prometheus`: `query`, `query_range`, `list_metrics`, `alerts`. Results are trimmed
@@ -158,13 +160,6 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 
 ## Open issues / follow-ups
 _(anything found but not fixed, with the session it belongs to)_
-- **Session 3:** the web app still checks `user.role === 'responder'` in three components. Switch
-  them to `can(role, capability)` from `@sevline/shared` during the redesign, so there is one
-  source of permission truth.
-- **Session 4:** the client still polls every 10s. `GET /api/incidents/:id/events` is live and
-  tested; move the incident page onto it and keep polling only as a fallback.
-- **Session 4:** `Timeline.jsx` has plain one-line labels for the ten new agent event types. They
-  need the agent styling from DESIGN.md, and the finding payload (`event.data`) is not rendered yet.
 - **Session 6:** the SSE fan-out is an in-process `EventEmitter`, so a second API replica would
   leave watchers missing events until they reconnect. Needs a Mongo change stream or Redis pub/sub
   before Sevline runs more than one instance.
@@ -176,8 +171,6 @@ _(anything found but not fixed, with the session it belongs to)_
 - **Sessions 5 to 10:** the lab fits in Docker's 3.8 GB with about 0.8 GB to spare, but it makes the
   8 GB Mac slow. Run it only when needed and `make down` afterwards. There is no spare room for the
   MCP servers and agents to be memory-hungry.
-- **Session 3:** the database is empty on purpose. Rewrite `apps/sevline-api/scripts/seed.js` with
-  incidents about the demo shop's services. Until then `make seed` loads the old samples.
 - **Before Session 6:** false `ServiceHighErrorRate` alerts fire in the first minutes after `make lab`
   with no fault on (seen for `recommendation`, `shipping` and `checkout`). Likely cause, not
   confirmed: requests time out while services warm up, and traffic is so low that one failure passes
@@ -188,6 +181,20 @@ _(anything found but not fixed, with the session it belongs to)_
 - **Session 11:** `npx prettier --check .` (a CI step) fails on `CLAUDE.md` and the hand-written
   files in `docs/`. Format them or add them to `.prettierignore` before CI is re-enabled.
 - **Session 11:** the existing Sevline tests were not run after the move (testing is deferred).
+- **Session 11:** `AGENT_EVENT_TYPES` is duplicated in `apps/sevline-api/src/models/TimelineEvent.js`
+  and `apps/sevline-web/src/components/timeline/eventTypes.js`. Move it to `@sevline/shared` so the
+  two cannot drift.
+- **Deferred deliberately:** the timeline and the agent step list are **not** virtualised, though
+  DESIGN.md §6 asks for it. Rows are variable height, the filter changes which rows exist, and the
+  evidence chips scroll to anchors inside them — virtualisation breaks all three, and a seeded run
+  is tens of rows. Revisit when a real run produces 200+ events.
+- **Session 12:** only the dark theme has been looked at. The light tokens exist and every component
+  reads them, but no page has been visually tuned in light mode.
+- **Session 12:** the landing page's architecture diagram was laid out by reading SVG coordinates,
+  not by looking at it (no browser was available in the build session). Its visual balance is the
+  one thing on the page worth a human eye.
+- **Session 6:** `useAgentRun` replays a fixture and the panel says so on screen. Replace the hook's
+  body with an `EventSource` on the real agent stream; `runReducer` and the panel stay as they are.
 
 ## Session Log
 _(newest at the bottom; format below)_
@@ -277,3 +284,55 @@ _(newest at the bottom; format below)_
   and the client still polls (Session 4). Ruff could not be run locally (no `uv` on this machine);
   the Python file was checked by running it in the container.
 - Next: Session 3 (UI redesign foundations). Read `docs/DESIGN.md` first.
+
+### Session 3: UI redesign, foundations, 2026-12-22
+- **Done:** the token layer in `index.css` (navy canvas, cream ink, coral reserved for the one
+  thing that needs a decision), light tokens as a full inversion, 13 primitives in `src/ui/` on
+  Radix, the app shell with a ⌘K palette and a shortcuts dialog, route-level code splitting with an
+  enforced gzip budget, a rewritten seed built on the real OTel Demo services, the redesigned
+  sign-in/register pages and incident list, and the landing page at `/`.
+- **Files:** `apps/sevline-web/src/index.css`, `src/ui/*` (13), `src/shell/*` (5),
+  `src/pages/landing/*` (12), `src/pages/{LandingPage,IncidentsPage,AuthShell,LoginPage,RegisterPage}.jsx`,
+  `src/components/{incidents,auth}/*`, `src/components/RouteFallback.jsx`, `src/App.jsx`,
+  `src/main.jsx`, `scripts/check-bundle-size.mjs`, `apps/sevline-api/scripts/seed.js`.
+- **Run it:** `npm run dev --workspace @sevline/client`, then `http://localhost:5173/`. The landing
+  page only shows at `/` when signed out — signed in, `/` redirects to `/incidents`.
+- **Checks:** `npx eslint .` clean; `npm run build:size` passes (entry 138.7 KB of 200 KB, largest
+  route 54.2 KB); every one of the 97 source modules served by Vite without a transform error; the
+  landing page, both auth pages and the incident list server-rendered without throwing.
+- **Fixed on the way:** `Button asChild` threw, because the loading spinner was rendered beside
+  `children` and Radix `Slot` takes exactly one child. Wrapped in `Slottable`. It was only caught
+  because two agents hit it independently and worked around it instead of reporting it as done.
+- **Half-done:** nothing, but see the open issues: the diagram's layout has not been looked at in a
+  browser, and light mode has not been tuned.
+
+### Session 4: UI redesign, incident page, 2026-12-22
+- **Done:** `useIncidentStream` (SSE written into the TanStack Query cache, deduped, version-guarded,
+  with a `connecting | live | offline` status driving the polling fallback); a recorded agent-run
+  fixture and `useAgentRun` replaying it on the real event contract; the rebuilt timeline with
+  human/agent filtering and structured finding payloads; the investigation panel (plan, parallel
+  fan-out with a concurrency strip, collapsible tool calls, six result shapes, ranked hypotheses,
+  cost meter); the approval card with a tier-2 confirmation, a required reject reason and 409
+  recovery; the postmortem editor with accept-draft and a per-field diff; and the composed incident
+  page.
+- **Files:** `apps/sevline-web/src/api/{useIncidentStream,useAgentRun,actions,postmortem}.js`,
+  `src/fixtures/agentRun.js`, `src/components/{agent,approval,timeline,postmortem,incident}/*`,
+  `src/components/{Timeline,PostmortemForm,ActionsPanel,StatusStrip,IncidentFields}.jsx`,
+  `src/pages/{IncidentPage,NewIncidentPage}.jsx`; on the API side
+  `src/services/incidentService.js` and `src/models/{Incident,TimelineEvent}.js`.
+- **Run it:** `make dev` (or the API plus `npm run dev --workspace @sevline/client`), sign in as
+  `priya@sevline.dev` / `sevline-demo`, and open **INC-3** — it is the awaiting-approval incident
+  with five findings and a tier-2 proposal. INC-5 is the escalated one, INC-1 the closed SEV1 with a
+  full run, INC-2 has an unaccepted draft.
+- **Checks:** all six seeded incidents server-rendered against the live API; the approval buttons
+  appear for `priya` (responder) and not for `sam` (reporter), from the capability table rather than
+  a role string; the accept-draft flow verified end to end against the running API.
+- **Design correction (important):** `acceptPostmortemDraft` used to copy the draft straight into
+  `incident.postmortem`, which meant one click satisfied the SEV1/SEV2 close rule with text no human
+  had read — the opposite of what the project promises. It now records `acceptedBy`/`acceptedAt`,
+  writes a `postmortem_draft_accepted` event, and leaves `postmortem` empty; the editor is filled
+  from the draft and the responder must Save. Verified: after accepting, closing still returns
+  `POSTMORTEM_REQUIRED`, and only a human `PUT /postmortem` clears it.
+- **Half-done:** nothing. The compatibility utilities (`field`, `label`, `btn*`) added in Session 3
+  have been removed now that every page uses the real primitives.
+- **Next:** Session 5 (MCP servers).

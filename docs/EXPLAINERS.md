@@ -161,3 +161,158 @@ another terminal.
 **Interview angle:** *What breaks with two API replicas?* The emitter is per process, so a watcher
 on replica A misses a write on replica B until it reconnects. A Mongo change stream or Redis pub/sub
 fixes it; one replica does not need it yet.
+
+### Runtime-swappable design tokens (Session 3)
+**What it does:** gives every colour, size and timing one name, and lets one attribute on
+`<html>` reskin the whole app.
+**How it works:** the real values live as `--c-*` variables under `:root` (navy) and
+`[data-theme='light']` (cream). Tailwind's `@theme inline` block maps `--color-surface` to
+`var(--c-surface)`, so `bg-surface` compiles to the variable rather than to a copied hex value.
+Changing the attribute changes every utility at once.
+**Why this design:** without `inline`, Tailwind bakes the value into each utility and a second
+theme needs a second copy of every class. It also means severity, status, tier and live are
+named by *meaning*, so "is coral allowed here?" is answerable from the class name.
+**Where:** `apps/sevline-web/src/index.css`, `src/shell/theme.jsx`.
+**See it working:** press `t`, or ⌘K → "Switch to light theme". The
+`data-theme-switching` attribute suppresses transitions for one frame so the swap is not a
+page-wide colour animation.
+**Interview angle:** *Why not two Tailwind configs?* One config, one set of class names; the
+theme is data, not a build variant.
+
+### UI primitives on Radix (Session 3)
+**What it does:** the dozen components everything else is assembled from — Button, Input,
+Field, Select, Badge, Table, Tabs, Dialog, Tooltip, Toast, Skeleton, EmptyState, Kbd.
+**How it works:** Radix supplies behaviour only (focus trap, escape, typeahead, `aria-*`,
+portals); every pixel is ours, written against the tokens. `Field` is the one with real logic:
+it generates an id and wires `aria-invalid` and `aria-describedby`, so the reason a field is
+red is announced rather than signalled by colour alone.
+**Why this design:** an accessible select or modal is weeks of edge cases, and a component
+library's default look is exactly the "AI-generated" tell DESIGN.md bans. Headless libraries
+split that correctly: their behaviour, our design.
+**Where:** `apps/sevline-web/src/ui/`.
+**See it working:** open ⌘K and navigate it entirely by keyboard; `?` opens the shortcut sheet
+with focus trapped inside it.
+**Interview angle:** *Why not build the dialog yourself?* Focus restore, scroll lock,
+`aria-modal` and nested-layer escape ordering are easy to get 90% right and hard to get right.
+
+### App shell and the command palette (Session 3)
+**What it does:** the frame — sidebar, top bar, theme toggle, ⌘K palette and global shortcuts.
+**How it works:** `useHotkeys` takes a `{ 'mod+k': fn, j: fn }` map and ignores plain-letter
+shortcuts while the user is typing, so `j` inside a note stays the letter j while ⌘K still works
+from the search box. The palette searches incidents server-side with cmdk's own filtering turned
+off, because the results arrive pre-filtered and client filtering would hide matches it does not
+understand. `g i` is a two-key sequence: `g` arms a flag that the next key consumes.
+**Why this design:** search lives in the palette rather than in a second box in the top bar — one
+search affordance, reachable from anywhere, and the top bar keeps room for the breadcrumb.
+**Where:** `apps/sevline-web/src/shell/`.
+**See it working:** ⌘K anywhere, `?` for the shortcut list, `t` to flip the theme.
+**Interview angle:** *How do you stop shortcuts firing in a text field?* Check the event target
+for an editable element, but only for unmodified keys.
+
+### Bundle budget, enforced (Session 3)
+**What it does:** fails the build when the JavaScript a first-time visitor downloads grows past
+200 KB gzipped.
+**How it works:** every route is a `lazy()` import, so Vite emits one chunk per page. After a
+build, `scripts/check-bundle-size.mjs` gzips each chunk, compares the entry chunk against the
+budget and the route chunks against a looser one, and exits non-zero if any is over.
+**Why this design:** a performance target nobody enforces is a number in a document. Splitting
+also pays off directly here: the landing page carries the animation library and the architecture
+diagram, and the incident page will carry the virtual list and charts, so neither is in the
+bundle someone downloads to read a table. Importing `@sevline/shared/incident.js` instead of the
+barrel keeps Zod out of every chunk that only wanted the list of severities.
+**Where:** `apps/sevline-web/scripts/check-bundle-size.mjs`, `src/App.jsx`,
+`packages/shared/package.json`.
+**See it working:** `npm run build:size --workspace @sevline/client` prints a table of chunks
+against their budgets.
+**Interview angle:** *Why gzip and not raw bytes?* Gzipped is what crosses the network; raw size
+over-counts repetitive JavaScript by roughly three times.
+
+### Two surfaces, two levels of expression (Session 3)
+**What it does:** keeps the landing page expressive and the app calm, without either compromising.
+**How it works:** `/` is a lazy route that carries its own animation library and display-scale
+primitives; the app routes never import them. Depth there is CSS `perspective` and
+`preserve-3d` with scroll-linked `rotateX/rotateY`, and the architecture diagram is hand-built
+SVG whose 17 edges draw themselves with `pathLength`. The app gets 120–180ms hovers and a
+staggered row entrance, and nothing else.
+**Why this design:** `DESIGN.md` bans the whole visual vocabulary of a generated dashboard, but a
+project still needs a page that explains itself. Splitting by surface is how Linear, Vercel and
+Sentry resolve the same tension. No WebGL: a 3D engine is ~150 KB gzipped and needs its own
+fallbacks for a hero that CSS perspective already carries.
+**Where:** `apps/sevline-web/src/pages/landing/`, `src/index.css` (`--duration-scene`).
+**See it working:** open `http://localhost:5173/` signed out; the diagram's packets only animate
+once the figure is in view, and everything is static under `prefers-reduced-motion`.
+**Interview angle:** *Why not one visual language everywhere?* Marketing has to persuade a
+stranger; a tool has to not get in the way of someone whose service is down.
+
+### Filters in the URL, cursor on an id (Session 3)
+**What it does:** makes a filtered incident list a shareable link, and keeps the `j`/`k` cursor
+on the same incident across refetches.
+**How it works:** `useSearchParams` is the only store for status, severity, search and page;
+defaults are deleted from the query string so a bare `/incidents` equals what the buttons
+produce, and a filter change drops `page`. The cursor holds an incident **id**, not a row index,
+and resolves to "nothing selected" when that incident leaves the filter.
+**Why this design:** an index points at whatever row 4 happens to be after a refetch, which is a
+different incident. Holding the id means the cursor follows the thing, not the position. `Enter`
+is deliberately not in the hotkey map: `useHotkeys` calls `preventDefault()` before the handler,
+so registering it would kill Enter on every button on the page — instead the cursor moves real
+focus onto the row's link and the browser opens it natively.
+**Where:** `apps/sevline-web/src/pages/IncidentsPage.jsx`,
+`src/components/incidents/useRowCursor.js`.
+**See it working:** filter by SEV2, copy the URL into a new tab; press `j` `j` `Enter`.
+**Interview angle:** *Why not component state for filters?* Then the back button, a reload and a
+pasted link all disagree with the UI.
+
+### SSE into the query cache (Session 4)
+**What it does:** pushes timeline events onto the open incident page instead of polling for them.
+**How it works:** `useIncidentStream` opens the Session 2 SSE endpoint and writes each event
+straight into the `['incident', id]` TanStack Query entry. It dedupes on event id, re-sorts by
+timestamp, and refuses an incident snapshot whose `version` is older than the one already held.
+It never closes the connection on error — `EventSource` reconnects on its own with the `retry`
+interval the server sends — and reports `connecting | live | offline` so the page keeps polling
+whenever it is not live.
+**Why this design:** if the stream kept its own copy of the timeline, a refetch and a pushed
+event would be two sources of truth that drift. Writing into the cache means a reload, a
+mutation and a push all converge. Accepting an older snapshot would roll `version` backwards and
+make the next write look like a conflict.
+**Where:** `apps/sevline-web/src/api/useIncidentStream.js`.
+**See it working:** open an incident, add a note in a second browser, and watch it arrive without
+a refetch. Stop the API and the footer says updates are disconnected.
+**Interview angle:** *Why SSE over WebSocket?* The stream is one-way, needs no protocol upgrade,
+and the browser handles reconnection and replay-from-cursor itself.
+
+### A recorded run, honestly labelled (Session 4)
+**What it does:** lets the AI investigation panel be designed and judged before any agent exists.
+**How it works:** a fixture holds a real-shaped run of the cart incident — plan, interleaved
+specialist steps, seven tool calls with their actual queries and results, findings, ranked
+hypotheses and the tier-2 proposal — and `useAgentRun` replays it with its original timing
+through a reducer. The event shapes come from PROJECT.md §8.1 and §8.3, so Session 6 replaces
+the hook with an `EventSource` and the panel is untouched.
+**Why this design:** a panel built against a static array gets the streaming behaviour wrong, and
+streaming behaviour is most of what this panel is — the parallel fan-out, the auto-scroll that
+pauses when you scroll up, the cost meter climbing towards its cap. The panel states on screen
+that this is a replay and that nothing is running; showing a fake live agent would be a lie on
+the owner's own screen.
+**Where:** `apps/sevline-web/src/fixtures/agentRun.js`, `src/api/useAgentRun.js`,
+`src/components/agent/`.
+**See it working:** open INC-3; the trace fills in over about five seconds. Press Replay to run it
+again.
+**Interview angle:** *Why not build the panel after the agents?* The contract is the deliverable.
+Fixing the event shape first is what let the UI and the graph be built in either order.
+
+### Accepting a draft is not writing a postmortem (Session 4)
+**What it does:** keeps the "a draft never satisfies the close rule" guarantee true in code, not
+just on paper.
+**How it works:** `POST /postmortem-draft/accept` records `acceptedBy` and `acceptedAt` on the
+draft, writes a `postmortem_draft_accepted` timeline event and fires the webhook the learning loop
+uses — and stops there. `incident.postmortem` is untouched. The client fills the editor from the
+draft, and the responder's `PUT /postmortem` is the only write that creates a postmortem.
+**Why this design:** the first implementation copied the draft into `postmortem` on accept. Since
+`isPostmortemComplete` reads `postmortem`, that let one click close a SEV1 with text nobody had
+read, which is the exact failure the project claims to prevent. Separating the two means the close
+rule can only ever be satisfied by text a person submitted under their own name.
+**Where:** `apps/sevline-api/src/services/incidentService.js`,
+`apps/sevline-web/src/components/PostmortemForm.jsx`.
+**See it working:** accept the draft on INC-2, then try to close it — the API returns
+`POSTMORTEM_REQUIRED`. Save the form and it closes.
+**Interview angle:** *Where does the human actually stay in the loop?* Not in a confirmation
+dialog — in which write carries their name.
