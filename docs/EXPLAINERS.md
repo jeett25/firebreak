@@ -316,3 +316,23 @@ rule can only ever be satisfied by text a person submitted under their own name.
 `POSTMORTEM_REQUIRED`. Save the form and it closes.
 **Interview angle:** *Where does the human actually stay in the loop?* Not in a confirmation
 dialog — in which write carries their name.
+
+### The walkthrough as a console (Session 4, revision)
+**What it does:** turns the ten-step explanation on `/` from a wall of cards into something with
+a path through it.
+**How it works:** a left rail lists all ten steps grouped into four acts; the active one expands to
+its prose. A sticky stage on the right swaps a small hand-drawn artifact per step — the alert
+payload, the four specialists' overlapping lanes, the approval card, the postmortem diff. The
+active step follows the scroll through one `IntersectionObserver` with a thin band at the middle
+of the viewport, rather than a scroll handler running every frame. Every step is a real button, so
+clicking and keyboard both work, and the observer agrees with a click instead of fighting it.
+**Why this design:** ten items in a three-column grid always orphans the last row, but the real
+problem was that ten equal cards of dense prose tell the reader nothing about where they are. Acts
+give the story a shape, and showing the artifact a step produces is more convincing than
+describing it. Under `prefers-reduced-motion` the observer is never created at all: the step
+changes only on click.
+**Where:** `apps/sevline-web/src/pages/landing/{StepConsole,consoleStages}.jsx`.
+**See it working:** open `/` signed out and scroll to "How it works"; the stage on the right
+changes as the rail advances. The route chunk is 57.2 KB gzipped against a 120 KB budget.
+**Interview angle:** *Why an IntersectionObserver instead of scroll position?* One callback the
+browser owns, fired only on a crossing, instead of layout reads on every frame.

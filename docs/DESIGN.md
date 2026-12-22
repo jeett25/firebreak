@@ -34,8 +34,10 @@ Define these as CSS variables in Tailwind 4's `@theme`. Every colour has a light
 value.
 
 **Type:**
-- IBM Plex Sans for the UI (already in use).
-- IBM Plex Mono for ids (`INC-12`), timestamps, PromQL, log lines, flag keys and numbers in
+- Geist Sans for the UI. Headings carry negative tracking (`--tracking-title`, and
+  `--tracking-display` at 52px and above): display type set at default spacing is one of the
+  clearest tells of an unconsidered interface.
+- Geist Mono for ids (`INC-12`), timestamps, PromQL, log lines, flag keys and numbers in
   tables. Use tabular figures for all numbers.
 - Scale: 12 / 13 / 14 / 16 / 20 / 24. Weights 400, 500 and 600 only.
 

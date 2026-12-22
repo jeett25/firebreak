@@ -20,13 +20,28 @@ import { ShortcutsDialog } from './ShortcutsDialog.jsx';
 import { useHotkeys } from './useHotkeys.js';
 import { useTheme } from './theme.jsx';
 
-// Evals and Replays arrive in Sessions 9 and 10. They are shown disabled rather than
+// These arrive in later sessions. They are shown disabled rather than
 // hidden, so the shape of the product is visible and nothing moves when they land.
 const NAV = [
   { to: '/incidents', label: 'Incidents', icon: Activity },
-  { to: '/evals', label: 'Evals', icon: FlaskConical, soon: true },
-  { to: '/replays', label: 'Replays', icon: History, soon: true },
-  { to: '/settings', label: 'Settings', icon: Settings, soon: true },
+  {
+    to: '/evals',
+    label: 'Evals',
+    icon: FlaskConical,
+    soon: 'Scored test incidents: did Firebreak find the right cause, and propose the right fix?',
+  },
+  {
+    to: '/replays',
+    label: 'Replays',
+    icon: History,
+    soon: 'Step back through a finished run, tool call by tool call.',
+  },
+  {
+    to: '/settings',
+    label: 'Settings',
+    icon: Settings,
+    soon: 'Service tokens, action catalog and notification targets.',
+  },
 ];
 
 export function AppShell() {
@@ -97,10 +112,20 @@ function Sidebar() {
       <nav className="flex flex-col gap-0.5 p-2">
         {NAV.map(({ to, label, icon: Icon, soon }) =>
           soon ? (
-            <Tooltip key={to} content="Arrives in a later session" side="right">
-              <span className="flex cursor-not-allowed items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 py-1.5 text-sm text-subtle/70">
+            <Tooltip key={to} content={soon} side="right">
+              {/* Focusable, so the explanation is reachable without a mouse. The tag is
+                  visible rather than hover-only: a greyed item with no label just reads
+                  as broken. */}
+              <span
+                tabIndex={0}
+                aria-disabled="true"
+                className="flex cursor-default items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 py-1.5 text-sm text-subtle/70"
+              >
                 <Icon className="size-4" strokeWidth={1.5} aria-hidden />
                 {label}
+                <span className="meta ml-auto rounded-sm border border-line px-1 py-px text-subtle/60">
+                  Soon
+                </span>
               </span>
             </Tooltip>
           ) : (

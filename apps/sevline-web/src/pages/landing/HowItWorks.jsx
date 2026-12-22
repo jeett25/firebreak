@@ -1,5 +1,6 @@
 import { ArchitectureDiagram } from './ArchitectureDiagram.jsx';
-import { Reveal, Section } from './primitives.jsx';
+import { Section } from './primitives.jsx';
+import { StepConsole } from './StepConsole.jsx';
 
 /* The walkthrough from PROJECT.md §3, in order. The step numbers match the badges in the
    diagram above, so the picture and the prose can be read against each other. */
@@ -76,26 +77,7 @@ export function HowItWorks() {
     >
       <ArchitectureDiagram />
 
-      <ol className="mt-12 grid gap-px overflow-hidden rounded-[var(--radius-feature)] border border-line bg-line sm:grid-cols-2 lg:grid-cols-3">
-        {STEPS.map((s, i) => (
-          <Reveal
-            as="li"
-            key={s.n}
-            delay={(i % 3) * 0.06}
-            y={12}
-            className="group flex flex-col bg-surface p-5 transition-colors duration-(--duration-base) ease-(--ease-out) hover:bg-raised"
-          >
-            <div className="flex items-baseline gap-2.5">
-              <span className="mono text-xs text-accent">{s.n.padStart(2, '0')}</span>
-              <h3 className="text-base font-medium text-ink">{s.title}</h3>
-            </div>
-            <p className="mt-2 flex-1 text-sm leading-relaxed text-muted">{s.body}</p>
-            <p className="mono mt-4 truncate border-t border-line pt-3 text-2xs text-subtle group-hover:text-muted">
-              {s.code}
-            </p>
-          </Reveal>
-        ))}
-      </ol>
+      <StepConsole steps={STEPS} />
     </Section>
   );
 }
