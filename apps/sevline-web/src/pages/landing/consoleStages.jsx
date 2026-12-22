@@ -27,14 +27,26 @@ export function StageStyles() {
   );
 }
 
-/** The shared chrome: a sunken panel with a mono caption, so every stage reads as one set. */
-function Frame({ label, children, className }) {
+/**
+ * The shared chrome: a panel with a mono caption, so every stage reads as one set.
+ *
+ * The body holds a floor height and centres its content. Without it the panel resized on
+ * every step — a sparse stage left a short box next to a tall rail, which read as
+ * unfinished rather than minimal — and the stage jumped as the active step changed.
+ */
+function Frame({ label, children, className, note }) {
   return (
-    <div className="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface">
-      <div className="flex items-center gap-2 border-b border-line bg-raised px-3 py-2">
+    <div className="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface shadow-[0_18px_40px_-28px_rgba(0,0,0,0.9)]">
+      <div className="flex items-center gap-2 border-b border-line bg-raised px-3.5 py-2.5">
+        <span className="size-1.5 rounded-full bg-line-strong" aria-hidden />
         <span className="mono text-2xs text-subtle">{label}</span>
       </div>
-      <div className={cn('p-4', className)}>{children}</div>
+      <div className={cn('flex min-h-[17rem] flex-col justify-center p-5', className)}>
+        {children}
+      </div>
+      {note && (
+        <p className="border-t border-line bg-sunken/60 px-3.5 py-2 text-2xs text-subtle">{note}</p>
+      )}
     </div>
   );
 }
@@ -89,7 +101,10 @@ function ErrorChart({ up = true }) {
 
 function FaultStage() {
   return (
-    <Frame label="flagd · feature flag">
+    <Frame
+      label="flagd · feature flag"
+      note="One flag flip is the whole fault. Nothing else about the shop changes."
+    >
       <div className="flex items-center justify-between gap-3">
         <span className="mono text-xs text-ink">paymentFailure</span>
         <span className="flex items-center gap-2">
@@ -120,7 +135,10 @@ const PAYLOAD = [
 
 function AlertStage() {
   return (
-    <Frame label="POST /alerts/alertmanager">
+    <Frame
+      label="POST /alerts/alertmanager"
+      note="The fingerprint is what makes a repeated alert idempotent."
+    >
       <pre className="mono overflow-hidden text-2xs leading-relaxed text-muted">
         <span className="text-subtle">{'{'}</span>
         {PAYLOAD.map(([k, v], i) => (
@@ -141,7 +159,10 @@ function AlertStage() {
 
 function IntakeStage() {
   return (
-    <Frame label="redis stream · group by fingerprint">
+    <Frame
+      label="redis stream · group by fingerprint"
+      note="Three deliveries of one alert become one incident."
+    >
       <div className="space-y-px">
         {['14:28:04', '14:28:34', '14:29:04'].map((t, i) => (
           <Row key={t} className="fb-rise" style={{ animationDelay: `${i * 90}ms` }}>
@@ -176,7 +197,10 @@ const PLAN = [
 
 function PlanStage() {
   return (
-    <Frame label="LangGraph · plan node">
+    <Frame
+      label="LangGraph · plan node"
+      note="Written before any tool runs, so the run can be judged against its own plan."
+    >
       <ol className="space-y-2.5">
         {PLAN.map((p, i) => (
           <li
@@ -206,7 +230,10 @@ const LANES = [
 
 function LanesStage() {
   return (
-    <Frame label="specialists · one recorded run">
+    <Frame
+      label="specialists · one recorded run"
+      note="Four agents inside one wall-clock window, not a queue."
+    >
       <div className="space-y-2.5">
         {LANES.map((l, i) => (
           <div key={l.name} className="flex items-center gap-2">
@@ -240,7 +267,10 @@ const HYPOTHESES = [
 
 function HypothesesStage() {
   return (
-    <Frame label="hypotheses[] + evidence_refs[]">
+    <Frame
+      label="hypotheses[] + evidence_refs[]"
+      note="Every hypothesis carries the finding ids behind it."
+    >
       <ol className="space-y-3.5">
         {HYPOTHESES.map((hyp, i) => (
           <li key={hyp.text} className="fb-rise" style={{ animationDelay: `${i * 90}ms` }}>
@@ -275,7 +305,10 @@ const DRY_RUN = [
 
 function ProposeStage() {
   return (
-    <Frame label="A2A · dry_run_action">
+    <Frame
+      label="A2A · dry_run_action"
+      note="The dry run is what makes the blast radius and the undo plan real rather than claimed."
+    >
       <div className="rounded-[var(--radius-control)] border border-line-strong bg-sunken p-3">
         <p className="mono text-xs text-ink">disable_flag</p>
         <p className="mono mt-1 text-2xs text-muted">{'{ flag: "paymentFailure" }'}</p>
@@ -301,7 +334,10 @@ function ProposeStage() {
 
 function ApproveStage() {
   return (
-    <Frame label="Sevline · approval card">
+    <Frame
+      label="Sevline · approval card"
+      note="Tier 2 never runs without this. The graph stays paused until a person decides."
+    >
       <div className="flex items-center gap-2">
         <span className="mono rounded-sm border border-tier2/50 px-1.5 py-0.5 text-2xs text-tier2">
           TIER 2
@@ -330,7 +366,10 @@ function ApproveStage() {
 
 function VerifyStage() {
   return (
-    <Frame label="verify window">
+    <Frame
+      label="verify window"
+      note="If the signal does not recover, the undo step runs and the Commander escalates."
+    >
       <p className="mono text-2xs text-subtle">checkout error ratio, after the action</p>
       <div className="mt-1.5 h-20">
         <ErrorChart up={false} />
@@ -360,7 +399,10 @@ const DIFF = [
 
 function PostmortemStage() {
   return (
-    <Frame label="draft → human edit">
+    <Frame
+      label="draft → human edit"
+      note="The draft is not the postmortem. Saving it under your name is."
+    >
       <ul className="space-y-2.5">
         {DIFF.map((line, i) => (
           <li
