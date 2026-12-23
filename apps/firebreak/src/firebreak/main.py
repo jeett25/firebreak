@@ -42,7 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     degraded: dict[str, str] = {}
     sevline = SevlineClient()
     registry = ToolRegistry()
-    runner = Runner(registry)
+    runner = Runner(registry, sevline)
     redis_client = None
     intake = None
     outbox = None
@@ -119,6 +119,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Intake first: stop taking work before stopping the things that do it.
         if intake is not None:
             await intake.stop()
+            # Intake owns this one, so intake closes it.
+            await intake.redis.aclose()
         await runner.stop()
         if outbox is not None:
             await outbox.stop()

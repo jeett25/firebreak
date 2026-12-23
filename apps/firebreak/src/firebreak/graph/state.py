@@ -61,6 +61,9 @@ class RunContext:
     commander_model_name: str
     specialist_model_name: str
     registry: Any
+    # Only for attaching a missing incident in `open_run`. The agents never see it: they have
+    # no Sevline write path at all (see firebreak/sevline.py).
+    sevline: Any = None
     # Which specialists this run may use at all. The Commander chooses from this list;
     # anything it names outside it is ignored rather than attempted.
     available: list[str] = field(default_factory=list)

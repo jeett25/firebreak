@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -90,6 +91,32 @@ def _is_rate_limit(exc: Exception) -> bool:
     return "429" in text or "rate limit" in text or "rate_limit" in text
 
 
+# Groq's 429 body states the wait exactly: "Please try again in 3.27s". Honouring it beats
+# guessing, because the limit is tokens per minute rather than requests -- the window slides,
+# so a doubling backoff either waits far too long or retries far too early, and both waste a
+# run's deadline. Measured against the free tier's 8,000 TPM, this is the difference between
+# a specialist finishing and a specialist exhausting its retries.
+_RETRY_AFTER = re.compile(r"try again in ([0-9.]+)\s*s", re.IGNORECASE)
+
+
+def _requested_wait(exc: Exception) -> float | None:
+    """How long the provider asked us to wait, if it said."""
+    after = getattr(getattr(exc, "response", None), "headers", {}) or {}
+    header = after.get("retry-after") or after.get("Retry-After")
+    if header:
+        try:
+            return float(header)
+        except (TypeError, ValueError):
+            pass
+    found = _RETRY_AFTER.search(str(exc))
+    if found:
+        try:
+            return float(found.group(1))
+        except ValueError:
+            return None
+    return None
+
+
 def _is_retryable(exc: Exception) -> bool:
     if _is_rate_limit(exc):
         return True
@@ -98,6 +125,23 @@ def _is_retryable(exc: Exception) -> bool:
         marker in text
         for marker in ("timeout", "timed out", "connection", "502", "503", "504", "overloaded")
     )
+
+
+# Process-wide, not per run. The provider counts tokens per *organisation*, so a per-run
+# semaphore lets N concurrent runs make N concurrent requests and the limit is shared anyway.
+# Seen for real: three runs started by three alerts drove the stated retry delay to 60s and
+# starved two specialists out of their retries entirely.
+#
+# Created lazily because a semaphore binds to the running loop, and this module is imported
+# before uvicorn starts one.
+_REQUEST_GATE: asyncio.Semaphore | None = None
+
+
+def request_gate() -> asyncio.Semaphore:
+    global _REQUEST_GATE
+    if _REQUEST_GATE is None:
+        _REQUEST_GATE = asyncio.Semaphore(config.LLM_MAX_CONCURRENCY)
+    return _REQUEST_GATE
 
 
 @dataclass
@@ -121,11 +165,6 @@ class Meter:
     budget: config.Budget = field(default_factory=config.Budget)
     started_monotonic: float = field(default_factory=time.monotonic)
     spend: Spend = field(default_factory=Spend)
-    # One in flight per run by default. Groq counts requests per organisation, so parallel
-    # specialists sharing a limit would spend their lives in backoff.
-    _gate: asyncio.Semaphore = field(
-        default_factory=lambda: asyncio.Semaphore(config.LLM_MAX_CONCURRENCY)
-    )
 
     @property
     def elapsed_seconds(self) -> float:
@@ -176,15 +215,20 @@ class Meter:
         for attempt in range(config.LLM_MAX_RETRIES + 1):
             started = time.monotonic()
             try:
-                async with self._gate:
+                async with request_gate():
                     result = await model.ainvoke(messages)
             except Exception as exc:  # noqa: BLE001 - classified immediately below
                 last = exc
                 if not _is_retryable(exc) or attempt == config.LLM_MAX_RETRIES:
                     break
-                # Jittered, so three specialists backing off together do not all return at
-                # the same instant and trip the limit again.
-                wait = min(delay * (2**attempt), 30.0) * (0.7 + random.random() * 0.6)
+                # The provider's own number when it gave one, a doubling fallback when it
+                # did not. Either way jittered, so three specialists backing off together do
+                # not all return at the same instant and trip the limit again. A small floor
+                # is added to the provider's figure because its window is still closing as it
+                # answers.
+                asked = _requested_wait(exc)
+                base = (asked + 0.5) if asked is not None else min(delay * (2**attempt), 30.0)
+                wait = min(base, 60.0) * (0.85 + random.random() * 0.4)
                 if self.elapsed_seconds + wait >= self.budget.deadline_seconds:
                     raise BudgetExceeded(
                         f"deadline would pass while waiting out a {type(exc).__name__}"

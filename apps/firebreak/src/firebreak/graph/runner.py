@@ -40,18 +40,32 @@ DEFAULT_SPECIALISTS = ("metrics", "change", "tracelog")
 class Runner:
     """Holds the compiled graph and the tool registry for the process."""
 
-    def __init__(self, registry: ToolRegistry) -> None:
+    def __init__(self, registry: ToolRegistry, sevline: Any = None) -> None:
         self.registry = registry
+        self.sevline = sevline
         self._graph: Any = None
         self._running: dict[str, asyncio.Task] = {}
+        self._queued: dict[str, asyncio.Task] = {}
+        self._slots: asyncio.Semaphore | None = None
 
     async def prepare(self) -> None:
         checkpointer = await open_checkpointer()
         self._graph = build_graph(checkpointer)
 
+    def _slot_gate(self) -> asyncio.Semaphore:
+        # Lazily, because a semaphore binds to the running loop.
+        if self._slots is None:
+            self._slots = asyncio.Semaphore(config.MAX_CONCURRENT_RUNS)
+        return self._slots
+
     @property
     def in_flight(self) -> list[str]:
         return sorted(self._running)
+
+    @property
+    def waiting(self) -> list[str]:
+        """Runs accepted but not yet started, because the concurrency cap is full."""
+        return sorted(set(self._queued) - set(self._running))
 
     def specialists(self) -> list[str]:
         """Which specialists this process can actually run: dispatched only if the agent has
@@ -66,18 +80,29 @@ class Runner:
 
     async def start(self, run_id: str) -> None:
         """Launch a run in the background. Returns as soon as it is scheduled."""
-        if run_id in self._running:
-            logger.info("run already in flight", extra={"fields": {"run_id": run_id}})
+        if run_id in self._queued:
+            logger.info("run already accepted", extra={"fields": {"run_id": run_id}})
             return
-        task = asyncio.create_task(self._supervise(run_id), name=f"run:{run_id}")
-        self._running[run_id] = task
-        task.add_done_callback(lambda _t, rid=run_id: self._running.pop(rid, None))
+        task = asyncio.create_task(self._wait_then_run(run_id), name=f"run:{run_id}")
+        self._queued[run_id] = task
+        task.add_done_callback(lambda _t, rid=run_id: self._queued.pop(rid, None))
+
+    async def _wait_then_run(self, run_id: str) -> None:
+        """Hold a concurrency slot for the length of one run."""
+        async with self._slot_gate():
+            self._running[run_id] = asyncio.current_task()  # type: ignore[assignment]
+            try:
+                await self._supervise(run_id)
+            finally:
+                self._running.pop(run_id, None)
 
     async def stop(self) -> None:
-        for task in list(self._running.values()):
+        tasks = list(self._queued.values())
+        for task in tasks:
             task.cancel()
-        if self._running:
-            await asyncio.gather(*self._running.values(), return_exceptions=True)
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._queued.clear()
         self._running.clear()
 
     async def sweep(self) -> int:
@@ -89,7 +114,7 @@ class Runner:
         """
         resumed = 0
         for run in await repo.list_runs(limit=50):
-            if run["status"] in ("intake", "investigating") and run["id"] not in self._running:
+            if run["status"] in ("intake", "investigating") and run["id"] not in self._queued:
                 logger.info("resuming interrupted run", extra={"fields": {"run_id": run["id"]}})
                 await self.start(run["id"])
                 resumed += 1
@@ -164,5 +189,6 @@ class Runner:
             commander_model_name=config.COMMANDER_MODEL,
             specialist_model_name=config.SPECIALIST_MODEL,
             registry=self.registry,
+            sevline=self.sevline,
             available=self.specialists(),
         )

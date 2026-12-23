@@ -62,17 +62,13 @@ class Run(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     # Alertmanager's groupKey. Alerts sharing it belong to one outage, so they share a run.
     group_key: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(
-        String(32), nullable=False, server_default=text("'intake'")
-    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, server_default=text("'intake'"))
     # Filled once the incident exists in Sevline. Nullable because a run that cannot reach
     # Sevline still investigates -- that is the whole point of the outbox.
     sevline_incident_id: Mapped[str | None] = mapped_column(String(64))
     sevline_key: Mapped[str | None] = mapped_column(String(32))
     title: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
-    severity: Mapped[str] = mapped_column(
-        String(8), nullable=False, server_default=text("'SEV3'")
-    )
+    severity: Mapped[str] = mapped_column(String(8), nullable=False, server_default=text("'SEV3'"))
     services: Mapped[list] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )

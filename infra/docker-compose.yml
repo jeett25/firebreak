@@ -258,10 +258,16 @@ services:
       # Budgets. A run that passes either stops and escalates with what it has.
       RUN_COST_CAP_USD: ${RUN_COST_CAP_USD:-2.0}
       RUN_DEADLINE_SECONDS: ${RUN_DEADLINE_SECONDS:-600}
-      AGENT_MAX_TOOL_CALLS: ${AGENT_MAX_TOOL_CALLS:-6}
+      AGENT_MAX_TOOL_CALLS: ${AGENT_MAX_TOOL_CALLS:-4}
+      MAX_CONCURRENT_RUNS: ${MAX_CONCURRENT_RUNS:-2}
       # Tracing, both optional. The collector only exists under the `lab` profile, so the
       # default is empty and spans are simply not exported with `make up`.
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      #
+      # Read from FIREBREAK_OTLP_ENDPOINT, not from OTEL_EXPORTER_OTLP_ENDPOINT: the latter is
+      # set by the OTel Demo's own demo.env for all ~15 of its services, and a value in
+      # infra/.env wins the substitution. Defining it there once blanked it for the whole demo
+      # and `email` crashed on an empty URL, taking `make lab` down with it.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${FIREBREAK_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: firebreak
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
       LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-firebreak}

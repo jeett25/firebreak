@@ -34,6 +34,26 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _why_nothing(summaries: list[dict[str, Any]]) -> str:
+    """One readable sentence from however many specialists came back empty.
+
+    Identical reasons are collapsed with a count, and each is trimmed: a provider's 429 body
+    is several hundred characters of billing advice, and three specialists hitting it produce
+    three copies on the incident timeline.
+    """
+    reasons: dict[str, int] = {}
+    for summary in summaries:
+        reason = (summary.get("noEvidenceReason") or summary.get("error") or "").strip()
+        if not reason:
+            continue
+        reasons[reason[:240]] = reasons.get(reason[:240], 0) + 1
+    if not reasons:
+        return "nothing"
+    return "; ".join(
+        reason if count == 1 else f"{reason} (x{count})" for reason, count in reasons.items()
+    )
+
+
 async def open_run(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str, Any]:
     """Assemble what the agents are told, from the run's own rows.
 
@@ -45,6 +65,23 @@ async def open_run(state: IncidentState, runtime: Runtime[RunContext]) -> dict[s
     if run is None:
         raise RuntimeError(f"run {run_id} is not in the database")
     alerts = await repo.run_alerts(run_id)
+
+    # A run can exist without its Sevline incident two ways: Sevline was down at intake, or
+    # the process died between the two writes. Both were seen for real. Retried here because
+    # this is the last moment before findings start being produced, and a finding with nowhere
+    # to go sits in the outbox until somebody notices.
+    if not run["sevline_incident_id"]:
+        if await writes.attach_incident(runtime.context.sevline, run_id, run, alerts):
+            run = await repo.get_run(run_id) or run
+            logger.info(
+                "attached a Sevline incident to a run that had none",
+                extra={"fields": {"run_id": run_id, "key": run["sevline_key"]}},
+            )
+        else:
+            logger.warning(
+                "run has no Sevline incident; findings will queue in the outbox",
+                extra={"fields": {"run_id": run_id}},
+            )
 
     context = {
         "title": run["title"],
@@ -237,10 +274,10 @@ async def synthesise(state: IncidentState, runtime: Runtime[RunContext]) -> dict
             "escalation": {
                 "reason": "No evidence was gathered, so there is nothing to conclude from.",
                 "trigger": "every specialist returned empty",
-                "whatIsKnown": "; ".join(
-                    s.get("noEvidenceReason", "") for s in state.get("specialist_summaries", [])
-                )
-                or "nothing",
+                # Deduplicated and trimmed. Three specialists failing on one provider error
+                # produce three copies of the same paragraph, and this text is shown to a
+                # human on the incident timeline.
+                "whatIsKnown": _why_nothing(state.get("specialist_summaries", [])),
                 "whatToCheck": ["Whether the telemetry stack and the MCP servers are reachable."],
             },
         }

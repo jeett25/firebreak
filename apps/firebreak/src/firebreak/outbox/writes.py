@@ -77,3 +77,38 @@ async def queue_escalation(run_id: str, escalation: dict[str, Any]) -> bool:
 
 async def queue_note(run_id: str, key: str, body: str) -> bool:
     return await repo.enqueue(run_id, "note", key, {"body": body[:2000]})
+
+
+async def attach_incident(
+    sevline: Any, run_id: str, run: dict[str, Any], alerts: list[dict[str, Any]]
+) -> bool:
+    """Open the Sevline incident for a run that has none, and record it on the run.
+
+    A run reaches this state two ways, both seen for real: Sevline was unreachable when the
+    alert arrived, or the process died between writing the run row and opening the incident.
+    The create is idempotent on the alert fingerprint, so this cannot produce a second
+    incident for an outage that already has one -- it returns the existing one instead.
+    """
+    from firebreak.sevline import SevlineError, SevlineUnavailable
+
+    description = "Opened by Firebreak. The incident was attached after the run had started."
+    try:
+        incident = await sevline.create_incident(
+            title=run["title"],
+            severity=run["severity"],
+            services=list(run["services"] or ["unknown"]),
+            description=description,
+            # The group key is what intake deduplicates on, and it is on the run row.
+            alert_fingerprint=run["group_key"][:200],
+        )
+    except (SevlineError, SevlineUnavailable):
+        return False
+
+    body = incident.get("incident", incident)
+    incident_id = str(body.get("id") or body.get("_id") or "")
+    if not incident_id:
+        return False
+    await repo.update_run(
+        run_id, sevline_incident_id=incident_id, sevline_key=str(body.get("key") or "")
+    )
+    return True

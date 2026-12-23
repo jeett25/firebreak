@@ -40,9 +40,14 @@ from .models import Meter
 
 logger = logging.getLogger(__name__)
 
-# About 1,500 tokens. The MCP servers already condense -- a 1.9 MB trace search comes back as
+# About 900 tokens. The MCP servers already condense -- a 1.9 MB trace search comes back as
 # 3.7 KB -- so this only bites on the largest single trace, and it says when it bites.
-RESULT_CHAR_CAP = 6_000
+#
+# Sized against Groq's free tier, which is 8,000 *tokens* per minute rather than a request
+# count. The transcript is most of a specialist's spend, and four capped results plus the
+# prompts is roughly one minute's allowance -- so this number is the difference between a
+# specialist finishing and a specialist living in 429 backoff.
+RESULT_CHAR_CAP = 3_500
 
 
 @dataclass

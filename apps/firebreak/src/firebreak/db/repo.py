@@ -77,6 +77,17 @@ class RunRaceLost(RuntimeError):
     """The open run for a group key disappeared mid-claim. The caller should retry."""
 
 
+async def open_run_for_group(group_key: str) -> dict[str, Any] | None:
+    """The open run for this outage, if there is one. Read-only: opening is a separate call."""
+    async with pool().connection() as conn:
+        return await (
+            await conn.execute(
+                "SELECT * FROM runs WHERE group_key = %s AND status = ANY(%s) LIMIT 1",
+                (group_key, list(_OPEN)),
+            )
+        ).fetchone()
+
+
 async def get_run(run_id: str) -> dict[str, Any] | None:
     async with pool().connection() as conn:
         return await (await conn.execute("SELECT * FROM runs WHERE id = %s", (run_id,))).fetchone()

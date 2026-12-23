@@ -96,7 +96,7 @@ class OutboxWorker:
         incident_id = (run or {}).get("sevline_incident_id") or ""
         if not incident_id:
             # The incident does not exist yet (Sevline was down at intake). Wait for it
-            # rather than failing: `attach_incident` fills it in when Sevline returns.
+            # rather than failing: the open_run node attaches one when Sevline returns.
             await repo.mark_failed(
                 row["id"], "the Sevline incident is not open yet", backoff_seconds(row["attempts"])
             )
@@ -137,28 +137,3 @@ class OutboxWorker:
 
         await repo.mark_delivered(row["id"])
         return True
-
-
-async def attach_incident(sevline: SevlineClient, run_id: str, facts: dict[str, Any]) -> bool:
-    """Open the Sevline incident for a run that started without one.
-
-    Called by the startup sweep. The create is idempotent on the alert fingerprint, so this
-    cannot produce a second incident for an outage that already has one.
-    """
-    try:
-        incident = await sevline.create_incident(
-            title=facts["title"],
-            severity=facts["severity"],
-            services=facts["services"],
-            description=facts.get("description", ""),
-            alert_fingerprint=facts["alert_fingerprint"],
-        )
-    except (SevlineError, SevlineUnavailable):
-        return False
-    body = incident.get("incident", incident)
-    await repo.update_run(
-        run_id,
-        sevline_incident_id=str(body.get("id") or body.get("_id") or ""),
-        sevline_key=str(body.get("key") or ""),
-    )
-    return True

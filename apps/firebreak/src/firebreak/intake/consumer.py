@@ -29,6 +29,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 from redis.exceptions import ResponseError
+from redis.exceptions import TimeoutError as RedisTimeout
 
 from firebreak import config
 from firebreak.db import pool, repo
@@ -44,6 +45,26 @@ logger = logging.getLogger(__name__)
 # container's alert is picked up while the incident is still happening.
 CLAIM_AFTER_MS = 120_000
 BLOCK_MS = 5_000
+
+
+async def open_stream_redis() -> aioredis.Redis:
+    """A Redis client of intake's own, configured for blocking reads.
+
+    `XREADGROUP BLOCK 5000` holds the connection for five seconds by design, which is longer
+    than redis-py's default socket timeout -- so the client gives up on a response the server
+    has not finished waiting to send, and the loop logs a TimeoutError every few seconds while
+    working perfectly well. Seen for real on the first live run.
+
+    A separate client rather than a larger timeout on the shared one: the event bus publishes
+    and wants to hear about a dead socket quickly, and a blocking consumer does not.
+    """
+    return aioredis.from_url(
+        config.REDIS_URL,
+        decode_responses=True,
+        socket_timeout=BLOCK_MS / 1000 + 10,
+        socket_connect_timeout=5,
+        health_check_interval=30,
+    )
 
 
 async def publish_alert(client: aioredis.Redis, payload: dict[str, Any]) -> str:
@@ -117,13 +138,17 @@ class Intake:
 
     async def read_once(self, block_ms: int = BLOCK_MS) -> int:
         """One blocking read. Returns how many messages were handled."""
-        batches = await self.redis.xreadgroup(
-            groupname=config.ALERT_GROUP,
-            consumername=self.consumer,
-            streams={config.ALERT_STREAM: ">"},
-            count=10,
-            block=block_ms,
-        )
+        try:
+            batches = await self.redis.xreadgroup(
+                groupname=config.ALERT_GROUP,
+                consumername=self.consumer,
+                streams={config.ALERT_STREAM: ">"},
+                count=10,
+                block=block_ms,
+            )
+        except RedisTimeout:
+            # An idle stream, not a fault: the read waited and nothing arrived.
+            return 0
         return await self._handle_batches(batches)
 
     async def claim_stale(self) -> int:
@@ -187,6 +212,22 @@ class Intake:
         """
         facts = summarise(payload)
         run_id = f"run_{uuid.uuid4().hex[:12]}"
+
+        # A payload with nothing firing is Alertmanager saying an outage ended. If a run is
+        # open it is attached to it and recorded; if none is open there is nothing to
+        # investigate, and opening one would spend a model's budget concluding that the thing
+        # is no longer happening. Resolved alerts never close anything either (PROJECT.md 8.2).
+        only_resolved = facts["firing"] == 0 and facts["resolved"] > 0
+
+        if only_resolved:
+            open_run = await repo.open_run_for_group(facts["group_key"])
+            if open_run is None:
+                logger.info(
+                    "resolved alert with no open run: recorded, no investigation started",
+                    extra={"fields": {"group_key": facts["group_key"]}},
+                )
+                return "", False
+            run_id = open_run["id"]
 
         for attempt in range(3):
             try:
@@ -265,7 +306,7 @@ class Intake:
         Done inline rather than through the outbox because the rest of the run needs the
         incident id: findings are addressed to it. If Sevline cannot be reached the run still
         starts -- `sevline_incident_id` stays null, the outbox keeps the findings, and
-        `attach_incident` fills it in when Sevline returns.
+        the `open_run` graph node attaches one when Sevline returns.
         """
         try:
             incident = await self.sevline.create_incident(
