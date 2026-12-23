@@ -26,7 +26,7 @@ from .summarize import (
     summarize_metric_names,
     summarize_range,
 )
-from .timeparse import TimeParseError, parse_duration, parse_time
+from .timeparse import TimeParseError, parse_duration, parse_time, to_iso
 
 # Written into the MCP handshake. The agent sees it once, before any tool call, which is a cheaper
 # place to put the lab's metric names than repeating them in four tool descriptions.
@@ -187,17 +187,27 @@ def build_server(client: PrometheusClient) -> MCPServer:
         return summarize_alerts(raw, state=state, limit=limit, now=parse_time("now"))
 
     @mcp.custom_route("/health", methods=["GET"])
-    async def health(_: Request) -> JSONResponse:
-        """Liveness, plus upstream state as information. Prometheus lives in the `lab` compose
-        profile, so it is legitimately absent most of the time; if this returned unhealthy then,
-        `make up` would never finish."""
-        return JSONResponse(
-            {
-                "status": "ok",
-                "prometheus_url": PROMETHEUS_URL,
-                "prometheus_reachable": await client.reachable(),
-            }
-        )
+    async def health(request: Request) -> JSONResponse:
+        """Liveness, plus upstream state as information -- but with NO upstream request of its own.
+
+        Prometheus lives in the `lab` compose profile, so it is legitimately absent most of the
+        time; if this returned unhealthy then, `make up` would never finish. It also must not WAIT
+        on Prometheus: compose allows this whole request 3 seconds, and a loaded Prometheus has
+        taken far longer, which marks the container unhealthy while it is answering tool calls
+        perfectly well. Since `firebreak` has `depends_on: service_healthy` on this server, that
+        false unhealthy would block the whole stack. So the normal path reports what the last real
+        tool call saw, and only `GET /health?probe=1` actually asks Prometheus.
+        """
+        body: dict[str, object] = {"status": "ok", "prometheus_url": PROMETHEUS_URL}
+        if request.query_params.get("probe"):
+            body["prometheus_reachable"] = await client.reachable()
+            body["checked"] = "now"
+        else:
+            body["prometheus_reachable"] = client.last_upstream_ok
+            body["checked"] = (
+                to_iso(client.last_upstream_at) if client.last_upstream_at else "never"
+            )
+        return JSONResponse(body)
 
     return mcp
 

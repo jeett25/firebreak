@@ -5,6 +5,7 @@ issues GET, and `_PATHS` is the complete set of endpoints it will call. Promethe
 delete APIs are POST-only and are not reachable from here even if a tool asked for them.
 """
 
+import time
 from typing import Any
 
 import httpx
@@ -35,6 +36,11 @@ class PrometheusClient:
     def __init__(self, base_url: str = PROMETHEUS_URL, timeout: float = REQUEST_TIMEOUT_SECONDS):
         self.base_url = base_url
         self._http = httpx.AsyncClient(base_url=base_url, timeout=timeout)
+        # What the last real request saw. `/health` serves this instead of making a request of its
+        # own: the compose healthcheck allows 3s for the whole thing, and a loaded Prometheus has
+        # taken far longer than that, which marks the container unhealthy while it is serving fine.
+        self.last_upstream_ok: bool | None = None
+        self.last_upstream_at: float | None = None
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -44,6 +50,7 @@ class PrometheusClient:
         try:
             response = await self._http.get(path, params=params)
         except httpx.HTTPError as exc:
+            self._note_upstream(False)
             raise PrometheusUnavailable(
                 f"could not reach Prometheus at {self.base_url}: {type(exc).__name__}. "
                 "The observability lab may not be running."
@@ -58,6 +65,7 @@ class PrometheusClient:
                 f"Prometheus returned HTTP {response.status_code} with a non-JSON body"
             ) from exc
 
+        self._note_upstream(True)
         if body.get("status") != "success":
             raise PrometheusError(
                 f"{body.get('errorType', 'error')}: {body.get('error', 'unknown error')}"
@@ -88,8 +96,14 @@ class PrometheusClient:
     async def metadata(self, metric: str) -> dict[str, Any]:
         return await self._get("metadata", {"metric": metric})
 
+    def _note_upstream(self, ok: bool) -> None:
+        """Record what the last real request saw, so /health needs no request of its own."""
+        self.last_upstream_ok = ok
+        self.last_upstream_at = time.time()
+
     async def reachable(self) -> bool:
-        """Used by /health to report upstream state without failing liveness."""
+        """An explicit probe. Only `/health?probe=1` calls this -- never the healthcheck, which
+        cannot afford to wait on a loaded upstream."""
         try:
             await self._get("alerts")
         except (PrometheusError, PrometheusUnavailable):
