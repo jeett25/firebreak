@@ -1,0 +1,301 @@
+"""The alert stream and its consumer group.
+
+The HTTP handler's only job is to put the payload on the Redis Stream and answer 202, so
+Alertmanager is never kept waiting on a database or a model. This consumer then does the
+slow part exactly once.
+
+"Exactly once" is three mechanisms, not one, because each covers a different failure:
+
+  * the **consumer group** means a crash leaves the message pending rather than consumed,
+    and `claim_stale()` picks it up again;
+  * the **partial unique index** on `runs` means two consumers racing on one outage produce
+    one run;
+  * **Sevline's `alertFingerprint` index** means a retried create returns the open incident
+    instead of opening a second one.
+
+The acknowledgement comes last, after the run row exists. An ack before that would turn a
+crash into a silently dropped alert, which is the one failure an incident responder would
+never forgive.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import uuid
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import redis.asyncio as aioredis
+from redis.exceptions import ResponseError
+
+from firebreak import config
+from firebreak.db import pool, repo
+from firebreak.events import bus
+from firebreak.sevline import SevlineClient, SevlineError, SevlineUnavailable
+
+from .alerts import AlertmanagerWebhook, summarise
+
+logger = logging.getLogger(__name__)
+
+# Redelivered to another consumer after this long without an ack. Longer than the longest
+# plausible intake (a Sevline create plus a few retries), short enough that a killed
+# container's alert is picked up while the incident is still happening.
+CLAIM_AFTER_MS = 120_000
+BLOCK_MS = 5_000
+
+
+async def publish_alert(client: aioredis.Redis, payload: dict[str, Any]) -> str:
+    """Put one webhook on the stream. Returns the stream id."""
+    return await client.xadd(
+        config.ALERT_STREAM, {"payload": json.dumps(payload, default=str)}, maxlen=10_000
+    )
+
+
+async def ensure_group(client: aioredis.Redis) -> None:
+    try:
+        await client.xgroup_create(config.ALERT_STREAM, config.ALERT_GROUP, id="0", mkstream=True)
+        logger.info("alert consumer group created", extra={"fields": {"group": config.ALERT_GROUP}})
+    except ResponseError as exc:
+        if "BUSYGROUP" not in str(exc):
+            raise
+
+
+class Intake:
+    """Reads alerts off the stream and turns each group of them into a run.
+
+    `start_run` is injected rather than imported so that the consumer can be exercised
+    without the graph, and so the graph cannot import the consumer back.
+    """
+
+    def __init__(
+        self,
+        *,
+        redis_client: aioredis.Redis,
+        sevline: SevlineClient,
+        start_run: Callable[[str], Awaitable[None]],
+        consumer_name: str | None = None,
+    ) -> None:
+        self.redis = redis_client
+        self.sevline = sevline
+        self.start_run = start_run
+        self.consumer = consumer_name or f"firebreak-{uuid.uuid4().hex[:8]}"
+        self._task: asyncio.Task | None = None
+        self._stopping = asyncio.Event()
+
+    # --- lifecycle ---------------------------------------------------------------------
+
+    async def start(self) -> None:
+        await ensure_group(self.redis)
+        self._task = asyncio.create_task(self._loop(), name="intake")
+
+    async def stop(self) -> None:
+        self._stopping.set()
+        if self._task is not None:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None
+
+    async def _loop(self) -> None:
+        logger.info("intake started", extra={"fields": {"consumer": self.consumer}})
+        while not self._stopping.is_set():
+            try:
+                await self.claim_stale()
+                await self.read_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # A broken message must not stop the loop; the next alert still matters.
+                logger.exception("intake loop error")
+                await asyncio.sleep(2)
+
+    # --- reading -----------------------------------------------------------------------
+
+    async def read_once(self, block_ms: int = BLOCK_MS) -> int:
+        """One blocking read. Returns how many messages were handled."""
+        batches = await self.redis.xreadgroup(
+            groupname=config.ALERT_GROUP,
+            consumername=self.consumer,
+            streams={config.ALERT_STREAM: ">"},
+            count=10,
+            block=block_ms,
+        )
+        return await self._handle_batches(batches)
+
+    async def claim_stale(self) -> int:
+        """Take over messages another consumer read and never acked."""
+        try:
+            _, messages, _ = await self.redis.xautoclaim(
+                name=config.ALERT_STREAM,
+                groupname=config.ALERT_GROUP,
+                consumername=self.consumer,
+                min_idle_time=CLAIM_AFTER_MS,
+                count=10,
+            )
+        except ResponseError:
+            return 0
+        if not messages:
+            return 0
+        logger.info("claimed stale alerts", extra={"fields": {"count": len(messages)}})
+        return await self._handle_batches([(config.ALERT_STREAM, messages)])
+
+    async def _handle_batches(self, batches: Any) -> int:
+        handled = 0
+        for _stream, messages in batches or []:
+            for message_id, fields in messages:
+                await self._handle(message_id, fields)
+                handled += 1
+        return handled
+
+    async def _handle(self, message_id: str, fields: dict[str, str]) -> None:
+        raw = fields.get("payload", "")
+        try:
+            payload = AlertmanagerWebhook.model_validate_json(raw)
+        except Exception:
+            # Unparseable: ack it. Leaving it pending would have every consumer retry a
+            # message that can never succeed.
+            logger.exception("unparseable alert dropped", extra={"fields": {"id": message_id}})
+            await self.redis.xack(config.ALERT_STREAM, config.ALERT_GROUP, message_id)
+            return
+
+        try:
+            run_id, created = await self.ingest(payload)
+        except Exception:
+            # Left pending on purpose: xautoclaim retries it.
+            logger.exception(
+                "alert intake failed, left pending", extra={"fields": {"id": message_id}}
+            )
+            return
+
+        await self.redis.xack(config.ALERT_STREAM, config.ALERT_GROUP, message_id)
+        if created:
+            # Started after the ack so a slow graph cannot stall the stream; the run row is
+            # already durable, so a crash here is recovered by the startup sweep.
+            await self.start_run(run_id)
+
+    # --- the work ----------------------------------------------------------------------
+
+    async def ingest(self, payload: AlertmanagerWebhook) -> tuple[str, bool]:
+        """Attach these alerts to a run, opening one if this outage has none.
+
+        Returns (run_id, created). `created` is True only when a new run was opened, so the
+        caller starts the graph exactly once per outage.
+        """
+        facts = summarise(payload)
+        run_id = f"run_{uuid.uuid4().hex[:12]}"
+
+        for attempt in range(3):
+            try:
+                async with pool.pool().connection() as conn, conn.transaction():
+                    run = await repo.claim_run_for_group(
+                        conn,
+                        group_key=facts["group_key"],
+                        run_id=run_id,
+                        title=facts["title"],
+                        severity=facts["severity"],
+                        services=facts["services"],
+                        models={
+                            "commander": config.COMMANDER_MODEL,
+                            "specialist": config.SPECIALIST_MODEL,
+                        },
+                    )
+                    new_alerts = 0
+                    for alert in payload.alerts:
+                        if await repo.record_alert(
+                            conn,
+                            run_id=run["id"],
+                            fingerprint=alert.fingerprint or facts["group_key"],
+                            status=alert.status,
+                            labels=alert.labels,
+                            annotations=alert.annotations,
+                            starts_at=alert.starts_at,
+                            ends_at=alert.ends_at,
+                        ):
+                            new_alerts += 1
+                break
+            except repo.RunRaceLost:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.1 * (attempt + 1))
+        else:  # pragma: no cover - the loop always breaks or raises
+            raise RuntimeError("could not claim a run")
+
+        created = bool(run["created"])
+        logger.info(
+            "alert ingested",
+            extra={
+                "fields": {
+                    "run_id": run["id"],
+                    "created": created,
+                    "group_key": facts["group_key"],
+                    "new_alerts": new_alerts,
+                    "firing": facts["firing"],
+                    "resolved": facts["resolved"],
+                }
+            },
+        )
+
+        if created:
+            await self._open_incident(run["id"], facts)
+        elif new_alerts:
+            # More alerts for a run already under way: say so on the timeline, so a human
+            # watching sees the outage widening rather than a silent extra row in Postgres.
+            await repo.enqueue(
+                run["id"],
+                "note",
+                f"more-alerts-{facts['alert_fingerprint']}-{new_alerts}",
+                {
+                    "body": f"{new_alerts} more alert(s) joined this incident: {facts['title']}.",
+                },
+            )
+            await bus.publish(
+                run["id"],
+                "run",
+                {"runId": run["id"], "status": run["status"], "alertsAdded": new_alerts},
+            )
+        return run["id"], created
+
+    async def _open_incident(self, run_id: str, facts: dict[str, Any]) -> None:
+        """Open the Sevline incident for a new run.
+
+        Done inline rather than through the outbox because the rest of the run needs the
+        incident id: findings are addressed to it. If Sevline cannot be reached the run still
+        starts -- `sevline_incident_id` stays null, the outbox keeps the findings, and
+        `attach_incident` fills it in when Sevline returns.
+        """
+        try:
+            incident = await self.sevline.create_incident(
+                title=facts["title"],
+                severity=facts["severity"],
+                services=facts["services"],
+                description=facts["description"],
+                alert_fingerprint=facts["alert_fingerprint"],
+            )
+        except (SevlineError, SevlineUnavailable) as exc:
+            logger.warning(
+                "could not open the Sevline incident; the run continues without it",
+                extra={"fields": {"run_id": run_id, "err": str(exc)}},
+            )
+            return
+
+        body = incident.get("incident", incident)
+        await repo.update_run(
+            run_id,
+            sevline_incident_id=str(body.get("id") or body.get("_id") or ""),
+            sevline_key=str(body.get("key") or ""),
+        )
+        logger.info(
+            "incident open",
+            extra={
+                "fields": {
+                    "run_id": run_id,
+                    "key": body.get("key"),
+                    # 201 is a new incident, 200 an existing one matched by fingerprint.
+                    "reused": incident.get("_status") == 200,
+                }
+            },
+        )
