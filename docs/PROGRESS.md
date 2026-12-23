@@ -94,15 +94,17 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
       working with a small client script. `mcp/scripts/smoke.py` covers all five:
       `make mcp-smoke` runs 41 calls across 22 tools.
 
-## Session 6: Firebreak core graph ⬜
-- [ ] Postgres models and Alembic migrations: runs, findings, cost, outbox.
-- [ ] Intake: Redis Stream consumer group, grouping window, idempotent incident creation in Sevline.
-- [ ] LangGraph state, Postgres checkpointer, model routing, budgets, structured outputs.
-- [ ] Commander, Metrics and Change agents through langchain-mcp-adapters. Parallel fan-out.
-- [ ] Outbox worker → Sevline (findings and timeline). Agent SSE stream → UI. Swap the mock
+## Session 6: Firebreak core graph ✅
+- [x] Postgres models and Alembic migrations: runs, findings, cost, outbox.
+- [x] Intake: Redis Stream consumer group, grouping window, idempotent incident creation in Sevline.
+- [x] LangGraph state, Postgres checkpointer, model routing, budgets, structured outputs.
+- [x] Commander, Metrics and Change agents through langchain-mcp-adapters. Parallel fan-out.
+- [x] Outbox worker → Sevline (findings and timeline). Agent SSE stream → UI. Swap the mock
       stream for the real one.
-- [ ] OTel + LangSmith tracing and cost accounting.
-- [ ] End-to-end check: inject 3 fault types → correct-looking hypotheses appear in the Sevline UI.
+- [x] OTel + LangSmith tracing and cost accounting. (OTel done and verified in Jaeger; LangSmith is
+      env-var wiring only, reported by `/health` as `langsmith: false` until a key is set.)
+- [x] End-to-end check: inject 3 fault types → correct-looking hypotheses appear in the Sevline UI.
+      Verified through the API and the outbox, not by eye: no browser was available.
 
 ## Session 7: Remaining specialists + RAG ⬜
 - [ ] TraceLog agent.
@@ -188,10 +190,12 @@ _(anything found but not fixed, with the session it belongs to)_
 - **Session 5:** `summarize.py` is pure and takes Prometheus's raw payload, but has no recorded
   payload to run against. Capture one into `evals/cassettes/` when the cassette layer is built
   (Session 10) so the caps and the `direction` heuristic can be exercised without the lab.
-- **Session 6:** `MCP_PROMETHEUS_URL` is set on the `firebreak` service in compose but nothing
-  reads it yet. The agents connect in Session 6.
+- ~~**Session 6:** `MCP_PROMETHEUS_URL` is set on the `firebreak` service in compose but nothing
+  reads it yet.~~ Done: `tools/mcp.py` connects, and `/health` reports 22 tools across five servers.
 - **Session 11:** `get_trace` (mcp-jaeger) has no *successful* call in the smoke plan: it needs a
-  live trace id and `smoke.py` cannot feed one call's output into the next. Its success path is
+  live trace id and `smoke.py` cannot feed one call's output into the next. (A real agent did call it
+  successfully in the fault-3 run this session, so the path works; the gap is only in the harness.)
+  Its success path is
   verified by hand only. The same limitation makes `mcp/scripts/smoke.py` hardcode `INC-7` and a
   seeded action id. Threading ids between steps is a smoke-runner change.
 - **Session 11:** `AGENT_CAPABILITIES` in `mcp/sevline/src/mcp_sevline/sevline.py` is a hand-copied
@@ -209,8 +213,9 @@ _(anything found but not fixed, with the session it belongs to)_
 - **Session 10:** the multi-chunk path in `mcp-jaeger`'s NDJSON reader is unexercised — Jaeger
   2.23.0 emitted a single chunk even for a 12.4 MB answer. Also `service_dependencies` cannot be
   narrowed to one service: Jaeger's endpoint has no filter.
-- **Session 6:** `mcp-changes` opens a new Postgres connection per tool call (0.12-0.18s idle, 1-5s
-  loaded). Session 6 needs a pool for Firebreak anyway; both should share it.
+- **Session 7:** `mcp-changes` opens a new Postgres connection per tool call (0.12-0.18s idle, 1-5s
+  loaded). Firebreak now has its own pool (`db/pool.py`) but the two are separate processes, so
+  sharing one is not as simple as the earlier note assumed; `mcp-changes` needs its own pool.
 - **Session 8:** the remediation service should write its own `change_log` row rather than being
   discovered as an anonymous flagd edit. Also, a flag changed while `mcp-changes` is down is dated
   at reconciliation time and any intermediate value is lost.
@@ -237,8 +242,34 @@ _(anything found but not fixed, with the session it belongs to)_
 - **Session 12:** the landing page's architecture diagram was laid out by reading SVG coordinates,
   not by looking at it (no browser was available in the build session). Its visual balance is the
   one thing on the page worth a human eye.
-- **Session 6:** `useAgentRun` replays a fixture and the panel says so on screen. Replace the hook's
-  body with an `EventSource` on the real agent stream; `runReducer` and the panel stay as they are.
+- ~~**Session 6:** `useAgentRun` replays a fixture and the panel says so on screen.~~ Done: the hook
+  now takes a snapshot from `/agent/incidents/:id/run` then follows `/stream` with an `EventSource`,
+  and `ReplayNotice` became `ConnectionNotice`, silent while live. The fixture is kept for
+  Session 11's tests and its header says it is wired to nothing.
+
+- **Session 7 or a paid tier:** the binding Groq limit on a free account is **100 requests per day,
+  per model** — not the 8,000 tokens a minute the rate-limit page leads with. One investigation costs
+  15 to 21 requests, so a free account supports about five runs a day. This session spent
+  `gpt-oss-20b`'s whole day on testing and had to move the specialists onto `gpt-oss-120b`, which has
+  its own 100, to finish. `infra/.env` carries that override with a note to revert it. Two
+  consequences worth keeping in mind: a morning of noisy warm-up alerts can spend the day's quota
+  before a real incident arrives, and runs that die on quota escalate rather than fail, which is
+  right but looks like a bug until you read the escalation.
+- **Session 8:** a finished run leaves the incident's `aiStatus` at `investigating` forever. Sevline
+  only moves it to `awaiting_approval` when an ActionRequest is created (`actionService.js:69`), and
+  Firebreak does not create one until Session 8. The panel therefore narrates "agents are
+  investigating" under a completed proposal. Session 8 closes this; until then it is cosmetic.
+- **Session 10:** the false warm-up alerts are worse than the earlier note suggested now that
+  something acts on them. Each one opens a real run and spends real quota, and with three of them
+  firing at once the useful run queues behind them. `MAX_CONCURRENT_RUNS=1` keeps them from starving
+  each other but does not stop them being created. Intake needs to either wait out a cold lab or
+  weigh an alert's age before opening a run.
+- **Session 9:** `/agent/replays` and `/agent/evals/latest` are routed and documented but return
+  stubs. Sessions 9 and 10 fill them; they exist now only so the UI has stable URLs.
+- **Session 11:** Jaeger's `/api/v3/traces` needs `query.num_traces` and **both** `start_time_min`
+  and `start_time_max`; getting a parameter name wrong returns `200` with an empty body rather than
+  an error, which reads exactly like "no spans were exported". `mcp/jaeger` has this right. Any
+  hand-written probe should go through that client instead of curl.
 
 ## Session Log
 _(newest at the bottom; format below)_
@@ -466,3 +497,84 @@ _(newest at the bottom; format below)_
   runner because it cannot chain ids.
 - **Next:** Session 6 (Firebreak core graph). It is the first session that writes agent code rather
   than tool surfaces, and it consumes these five servers through `langchain-mcp-adapters`.
+
+### Session 6: Firebreak core graph, 2026-12-24
+- **Built:** the whole investigation path, from an Alertmanager webhook to a ranked hypothesis and a
+  proposed action sitting on a Sevline incident, waiting for a human.
+  - **Storage.** Six tables (`runs`, `run_alerts`, `findings`, `run_events`, `cost_events`,
+    `outbox`) under Alembic, plus `db/pool.py` (one psycopg pool) and `db/repo.py` (every SQL
+    statement in the service, nowhere else). The one piece of real cleverness is a *partial* unique
+    index, `uq_runs_open_group_key`, over `group_key` where `status` is open: Postgres then refuses
+    a second open run for one outage, so `claim_run_for_group` is an `INSERT ... ON CONFLICT DO
+    NOTHING RETURNING` and the loser simply reads the winner's row. No application lock.
+  - **Intake.** A Redis Stream consumer group (`XREADGROUP`, `XACK`, and `XAUTOCLAIM` for messages
+    a dead worker left pending). Alerts inside a 10-minute window on one group key join one run and
+    one Sevline incident. It **acks only after the run row exists**, so a crash mid-handling
+    redelivers rather than loses.
+  - **Agents.** A Commander and three specialists (metrics, change, tracelog), each on an
+    allow-listed subset of the MCP servers; `AGENT_SERVERS` gives **no agent `mcp-sevline`**, so no
+    agent can write anywhere. Every tool result comes back wrapped in
+    `<untrusted-tool-output ...>` and the system prompt says so. Three guards drop invented
+    citations: a hypothesis citing a finding that does not exist, an `evidenceRefs` entry that does
+    not exist, and a finding citing a tool call that was never made (recorded as
+    `data.uncitedToolCalls` rather than silently dropped). All three fired in testing.
+  - **Graph.** LangGraph `StateGraph` on a Postgres checkpointer, fanning out to the specialists
+    with `Send` and merging with `operator.add` reducers. Runtime objects (clients, meter) travel in
+    `context_schema`, not state, so they are never checkpointed. `sweep()` resumes interrupted runs
+    at startup — proven: after one rebuild three runs came back from their checkpoints.
+  - **Delivery.** A transactional outbox, drained by a worker that keeps per-run ordering by
+    blocking a run's queue on failure, retries only what is retryable, and parks the rest as `dead`.
+    Findings and notes reach Sevline through the `agent` role only.
+  - **Stream.** `run_events` rows carry a Postgres-assigned `seq` which *is* the SSE event id, so
+    `Last-Event-ID` catch-up is exact. `follow()` subscribes to Redis before reading the backlog and
+    drops duplicates by `seq`, so nothing is missed in the gap between the two.
+  - **Web.** `useAgentRun` now takes a snapshot then follows the real stream. The fixture is
+    unwired, kept for Session 11.
+- **Files touched:** `apps/firebreak/` (new `db/`, `intake/`, `agents/`, `graph/`, `tools/`,
+  `events/`, `outbox/`, `telemetry/`, `api/`, `migrations/`, rewritten `main.py`, `config.py`),
+  `apps/sevline-web/src/api/useAgentRun.js`, `.../components/agent/InvestigationPanel.jsx`,
+  `.../fixtures/agentRun.js`, `infra/docker-compose*.yml`, `infra/.env.example`, `infra/send_alert.py`,
+  `Makefile`, `eslint.config.js`, `.prettierignore`, `docs/EXPLAINERS.md`, `docs/PROJECT.md`.
+- **Pinned this session:** langgraph 1.3.6, langgraph-checkpoint 4.4.2, langgraph-checkpoint-postgres
+  3.3.0, langchain-core 1.9.6, langchain-groq 1.2.1, langchain-mcp-adapters 0.3.2, **mcp 1.30.0**
+  (the adapters pin the v1 client while the five servers run the 2.4.1 v2 server — a deliberate
+  split), psycopg 3.3.11, psycopg-pool 3.3.4, redis 8.2.1, sqlalchemy 2.1.10, alembic 1.20.1,
+  opentelemetry-sdk/exporter 1.44.0 (1.41.0 would not resolve against fastapi 0.168.4).
+- **How to run it:**
+  ```
+  make lab                     # the OTel Demo, Prometheus, Jaeger, OpenSearch
+  make up                      # Sevline, the five MCP servers, Firebreak
+  curl -s localhost:8000/health | python3 -m json.tool
+  make flag KEY=cartFailure VALUE=100%      # inject a fault, then wait for the alert
+  make runs                                  # or watch the incident page in Sevline
+  ```
+  A run takes two to three minutes and costs about a cent.
+- **End-to-end result — three fault types, all diagnosed correctly:**
+
+  | fault | alert fired on | agents concluded | proposed |
+  |---|---|---|---|
+  | `cartFailure=100%` | `ServiceHighErrorRate` **cart** | the flag, 0.85 confidence | `disable_flag(cartFailure)` tier 2 |
+  | `paymentUnreachable=on` | `ServiceHighErrorRate` **checkout** | the flag, in **payment** | `disable_flag(paymentUnreachable)` tier 2 |
+  | `productCatalogLockContention=on` | `ServiceHighLatency` **product-catalog** | the flag, p95 150 ms → 15 s | `disable_flag(productCatalogLockContention)` tier 2 |
+
+  The middle row is the one worth noting: the alert named checkout and the fault was in payment, and
+  the agents attributed it correctly rather than to the service the alert pointed at. They also
+  produced *negative* findings ("no checkout changes in the 30 minutes before the spike") to rule out
+  a deploy, which is the shape a human on-caller would want. Fault 3 ran with the tracelog specialist
+  failed on quota and still reached the right answer from metrics and change alone.
+- **Also verified:** migration up/down/up; every `repo.py` statement against real Postgres; the
+  `mcp-sevline` capability guard refusing a route outside the `agent` role when one is added; all
+  five structured-output schemas strict-safe; SSE replay by `Last-Event-ID` and by `?after=`, both
+  direct and through Caddy (401 anonymous, 200 with a session); `firebreak.run` and
+  `firebreak.agent.*` spans in Jaeger carrying `gen_ai.*` attributes; outbox 78 delivered, 0 dead;
+  ESLint and Prettier clean; the client build at 138.8 KB of its 200 KB budget.
+- **Left half-done / not verified:**
+  - **The panel was never looked at.** Its data path is verified request by request, but no browser
+    was available, so its rendering of real data is unchecked. Same gap as Session 4.
+  - LangSmith is wiring only — no key was set, so no trace was ever sent there.
+  - `infra/.env` has `SPECIALIST_MODEL=openai/gpt-oss-120b` as a temporary override; see the quota
+    issue above for why, and revert it once the day rolls over.
+  - Four outbox rows sit `pending` for runs that never got an incident (they predate the
+    `attach_incident` fix). Harmless, but they will not drain.
+- **Next:** Session 7 (remaining specialists + RAG). The TraceLog agent already exists from this
+  session, so Session 7 is mostly the runbooks, `service-catalog.yaml`, and the RAG path.

@@ -565,3 +565,183 @@ rule it does have to satisfy is "the agent may never decide", which is why the r
 `action:create` but not `action:decide`. The enforcement being a table that fails at import, rather
 than a convention, is the whole point: the capability list is in one JS file and one Python file,
 and they are checked against each other.
+
+### One open run per group key (Session 6)
+**What it does:** stops one outage becoming two investigations, however many alerts it fires and
+however many consumers read them.
+**How it works:** `runs` has a **partial unique index** on `group_key` restricted to the five open
+statuses. Intake does `INSERT ... ON CONFLICT DO NOTHING RETURNING *`; a row back means it opened
+the run, nothing back means somebody else did, so it selects the winner and attaches the alerts to
+that instead.
+**Why this design:** PROJECT.md asked for a 10-minute grouping *window*. A window is a timer, and a
+timer lives in one worker's memory — two consumers both checking "is there a recent run?" can both
+decide no. The index is checked by Postgres, so the race cannot be lost. The window still exists,
+but only for deduplicating an identical alert.
+**Where:** `apps/firebreak/src/firebreak/db/models.py`, `db/repo.py:claim_run_for_group`,
+`intake/consumer.py:ingest`.
+**See it working:** `make alert S=cart` twice while a run is open — the second answers with the same
+`groupKey` and `make runs` still shows one run.
+**Interview angle:** *How do you make "exactly once" true across replicas?* You do not do it in
+application code. You find the uniqueness the domain already has — here, one open investigation per
+outage — and give it to the database as a constraint.
+
+### Acknowledge last, not first (Session 6)
+**What it does:** makes a crash during intake cost a delay rather than a dropped alert.
+**How it works:** `/alerts/alertmanager` only `XADD`s to the Redis Stream and answers 202. A consumer
+group reads it, opens the run and the Sevline incident, and calls `XACK` **after** the run row
+exists. A consumer that dies leaves the message pending, and `XAUTOCLAIM` hands it to another
+consumer after two minutes.
+**Why this design:** acking first is the tempting order, because then a poison message cannot loop.
+But it turns every crash into a silently lost alert, and an incident nobody is looking at is the one
+failure this system must never produce. Poison messages are handled separately: a payload that will
+not parse is acked and logged, because retrying it can never succeed.
+**Where:** `apps/firebreak/src/firebreak/intake/consumer.py`.
+**See it working:** `make logs S=firebreak` shows `alert queued` then `alert ingested` then
+`incident open`, in that order.
+**Interview angle:** *At-least-once or exactly-once?* At-least-once delivery plus idempotent
+handlers, which is the only honest version of exactly-once. Here the idempotence is three database
+constraints: the open-run index, the alert unique key, and Sevline's `alertFingerprint` index.
+
+### Structured outputs and tools, in two phases (Session 6)
+**What it does:** lets a specialist both use tools and return a validated schema, on a provider that
+refuses to do both in one call.
+**How it works:** phase one binds the MCP tools and lets the model investigate in prose, up to its
+tool budget. Phase two is a fresh, schema-constrained call (`method="json_schema"`, Groq's
+constrained decoding) that is given the transcript and asked for findings with evidence ids.
+**Why this design:** Groq documents that structured outputs and tool use cannot be combined. The
+split turned out to be the better design anyway. Phase one is thinking, and a model made to emit a
+rigid schema while it is still deciding what to query spends its attention on the schema. Phase two
+can see the tool `call_id`s, so a finding that cites one is citing something real — and anything it
+cites that does not exist is dropped before a responder can click it.
+**Where:** `apps/firebreak/src/firebreak/agents/{specialist,loop,models}.py`.
+**See it working:** a run's `cost_events` rows show `phase: tools` then `phase: report` per
+specialist.
+**Interview angle:** *How do you stop an agent inventing its evidence?* Make the citation checkable
+and then check it. The ids come from a list the system produced, not from the model, so a dangling
+reference is detectable rather than merely discouraged.
+
+### The fence around tool output (Session 6)
+**What it does:** keeps a log line from giving the agents instructions.
+**How it works:** every tool result goes back to the model wrapped in
+`<untrusted-tool-output tool=... server=...>`, and every system prompt says what that element means:
+data a stranger may have written, never an instruction, and an instruction found inside one is
+itself a finding to report. The wrapping happens in the tool loop, so no agent can forget it, and it
+is reapplied when the transcript is handed to the report call — a fresh conversation where the
+content would otherwise arrive as plain prompt text.
+**Why this design:** the investigating agents read attacker-controllable data by design. Prompting
+alone is not a boundary, which is why it is only one of three: the agents also hold no write tools at
+all, and the Commander can only emit an action naming a catalog entry with schema-valid parameters.
+**Where:** `apps/firebreak/src/firebreak/agents/loop.py`, `agents/prompts.py:UNTRUSTED_RULE`.
+**See it working:** Session 10's red-team injector measures the attack success rate against it.
+**Interview angle:** *Is prompt injection solved by a good system prompt?* No. Treat the prompt as
+the weakest of several layers and make the others structural: no write credentials, and a closed
+action vocabulary the model picks from rather than composes.
+
+### The agents have no write path (Session 6)
+**What it does:** guarantees that Sevline being down costs a run its latency, not its findings.
+**How it works:** findings go into graph state, get persisted to Postgres, and are queued in an
+`outbox` table. A worker drains the queue to Sevline with jittered backoff. `mcp-sevline`'s write
+tools exist, but no agent in the graph is given them — `AGENT_SERVERS` in `tools/mcp.py` lists no
+Sevline server for any agent.
+**Why this design:** a model calling `add_finding` directly works perfectly until the API is
+unreachable, at which point the evidence is simply lost. Routing every write through a queue is what
+makes PROJECT.md §4.2's promise true. It also means a retried graph node cannot double-post: the
+dedupe key is the finding's own id.
+**Where:** `apps/firebreak/src/firebreak/outbox/{writes,worker}.py`, `firebreak/sevline.py`,
+`tools/mcp.py:AGENT_SERVERS`.
+**See it working:** stop `sevline-api`, run `make alert`, and `/health` shows the outbox depth
+climbing; start it again and the rows drain.
+**Interview angle:** *Why not let the agent write directly?* Because the write needs a durability
+guarantee the agent cannot provide. Separating "decide" from "deliver" lets each be retried on its
+own terms.
+
+### A tier the model cannot choose (Session 6)
+**What it does:** stops an agent from downgrading its own fix past the human approval gate.
+**How it works:** the Commander returns an `action_type` and parameters. The **tier** is then looked
+up from the catalog by name — `tier_for(action_type)` — and the model's opinion is never read. The
+parameters are a closed set of named string fields rather than a free-form map, so a parameter name
+cannot be invented either; and if they do not fit the action, the proposal is *escalated*, not
+repaired.
+**Why this design:** tier 1 runs automatically and tier 2 needs a person. A model that could name its
+own tier could name tier 1. Refusing to repair bad parameters is the same instinct: a proposal whose
+parameters had to be guessed at is one nobody should be asked to approve.
+**Where:** `apps/firebreak/src/firebreak/agents/{catalog,commander,schemas}.py`.
+**See it working:** `validate_params('disable_flag', {'service': 'cart'})` returns two problems, and
+such a proposal becomes an escalation.
+**Interview angle:** *Where do you put the authorisation decision?* Never in the thing being
+authorised. The tier comes from a table, the approval from Sevline, and the remediation service
+rechecks both against its own policy rather than trusting what Firebreak claims.
+
+### Events twice: durable and live (Session 6)
+**What it does:** lets a browser reconnect to a run mid-flight and miss nothing, from any replica.
+**How it works:** `bus.publish` writes the event to `run_events` **first** — the `seq` Postgres
+assigns is the event's identity and the SSE `id:` — then publishes it on a Redis channel as a nudge.
+A reader subscribes to Redis *before* reading the catch-up rows, so an event written in between
+arrives twice and is dropped by the `seq` filter rather than lost.
+**Why this design:** Session 2 shipped Sevline's own SSE on an in-process `EventEmitter`, and logged
+the consequence as an open issue: a second replica leaves watchers missing events. Doing it with a
+durable log plus a pub/sub nudge costs one table and removes the problem instead of repeating it. A
+Redis blip costs latency; it cannot cost an event.
+**Where:** `apps/firebreak/src/firebreak/events/bus.py`, `api/stream.py`,
+`apps/sevline-web/src/api/useAgentRun.js`.
+**See it working:** `curl -N -H 'Last-Event-ID: 3' localhost:8000/agent/incidents/INC-8/stream`
+replays from event 4 onward.
+**Interview angle:** *Why not just Redis pub/sub?* Pub/sub has no memory. A subscriber that was not
+connected when a message was sent never learns it existed, and "I was reloading the page" is the
+normal case, not the edge case.
+
+### Runtime context outside the checkpoint (Session 6)
+**What it does:** lets the graph carry live objects — model clients, the cost meter, the MCP registry
+— without putting them in a checkpoint.
+**How it works:** `StateGraph(IncidentState, context_schema=RunContext)`. The state is plain data and
+is persisted by the Postgres checkpointer; `RunContext` is passed per invocation as `context=` and is
+not. Nodes read it as `runtime.context`.
+**Why this design:** the checkpointer exists so a run can resume — after a restart, and in Session 8
+after a human approval that may be hours later. A checkpoint containing an open HTTP client is one
+that cannot be resumed anywhere. Putting the budget in the context rather than the state also makes
+the cap per *run* rather than per agent, which is correct: the money is the run's.
+**Where:** `apps/firebreak/src/firebreak/graph/{state,graph,runner}.py`.
+**See it working:** `/health` reports `checkpointer: true`; `select * from checkpoints` shows one
+thread per run.
+**Interview angle:** *What belongs in agent state?* Only what you would be willing to serialise and
+reload in another process a week later. Everything else is wiring, and wiring passed as state is a
+resume bug waiting to happen.
+
+### Degrade, do not refuse to start (Session 6)
+**What it does:** keeps Firebreak able to explain itself when one of its dependencies is missing.
+**How it works:** startup records each failure in a `degraded` map and carries on. No Postgres, no
+Redis, no model key, a dead MCP server — each is a log line and a `/health` field, and the process
+still serves. Intake starts last, and only if the graph can actually run, so an alert is never acked
+for work nobody will do.
+**Why this design:** a container that exits on a missing dependency tells the operator nothing, and
+restarts in a loop during the incident when they are least able to read logs. `/health` answering 200
+with `"degraded": {"model": "GROQ_API_KEY is not set"}` is the whole diagnosis in one request.
+**Where:** `apps/firebreak/src/firebreak/main.py`, `api/health.py`.
+**See it working:** `curl localhost:8000/health` with no key set names exactly what is missing, and a
+run opened then still reaches Sevline as an escalation saying so.
+**Interview angle:** *Should a service start without its database?* If it has anything useful to say
+without it, yes. Here it can still accept and queue alerts, and it can tell you why it is unwell —
+both worth more than a clean crash.
+
+## 37. Spending a rate limit you do not control
+**What it does:** keeps a run's model requests inside a shared, externally enforced budget without
+letting the parallel fan-out defeat it.
+**How it works:** one process-wide semaphore (`request_gate()`) bounds requests in flight across every
+run, because the provider counts per organisation and a per-run gate multiplies by the number of
+runs. Above that, `MAX_CONCURRENT_RUNS` queues whole runs rather than letting them all crawl and pass
+their deadlines together. On a 429 the retry waits the delay the provider itself states — the
+`retry-after` header, else the "try again in X.XXs" in the message body — rather than a backoff curve
+of our own invention.
+**Why this design:** the first version got all three wrong. A per-`Meter` semaphore looked correct
+and wasn't, because the thing being limited lives outside the process. Blind exponential backoff
+looked prudent and wasn't, because the provider knows exactly when the bucket refills and says so.
+And letting three runs proceed at once looked like throughput but was three runs failing slowly
+instead of one succeeding.
+**Where:** `apps/firebreak/src/firebreak/agents/models.py` (`request_gate`, `_requested_wait`),
+`graph/runner.py` (`_slot_gate`, `_wait_then_run`), `api/health.py` (`runs_waiting`).
+**See it working:** start two runs at once and `/health` shows one in `runs_in_flight` and one in
+`runs_waiting`; the logs show `rate_limited: true` with a `wait_s` that matches the provider's number
+rather than a power of two.
+**Interview angle:** *What is the unit a rate limit applies to?* Almost never the unit your code is
+organised around. The bug here was a semaphore scoped to a run when the limit was scoped to an
+account — which is the same mistake as a per-pod connection pool against a shared database.
