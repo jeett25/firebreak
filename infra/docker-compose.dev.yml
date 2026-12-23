@@ -30,6 +30,9 @@ services:
       - --reload-dir=/app/src
     volumes:
       - ../apps/firebreak/src:/app/src
+      # Mounted too, so a migration written while the stack is up is applied by a restart
+      # rather than a rebuild.
+      - ../apps/firebreak/migrations:/app/migrations
 
   mongo:
     ports: ['127.0.0.1:27017:27017']

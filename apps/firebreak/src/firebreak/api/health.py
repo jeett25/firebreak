@@ -1,9 +1,73 @@
-from fastapi import APIRouter
+"""`GET /health`.
+
+Liveness, plus what each dependency looked like the last time it was touched. Two rules,
+both learned in Session 5 when a health probe that made an upstream request got a perfectly
+healthy MCP server marked unhealthy under load:
+
+* **The probe is cheap and has its own leash.** Each check gets a 2-second budget, and the
+  whole endpoint answers within the container healthcheck's budget even when everything is
+  slow.
+* **A degraded dependency is still a 200.** `depends_on: service_healthy` means an unhealthy
+  Firebreak blocks nothing but itself -- but a restart loop during an incident helps nobody,
+  and Sevline being down is a thing Firebreak is *designed* to survive. The body says what is
+  wrong; the status code says the process is alive.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Request
+
+from firebreak import config
+from firebreak.db import pool, repo
+from firebreak.events import bus
+from firebreak.graph.graph import checkpointer_if_open
+from firebreak.telemetry import tracing
+
+from .deps import Services, services
 
 router = APIRouter()
 
+Svc = Annotated[Services, Depends(services)]
+
 
 @router.get("/health")
-async def health() -> dict[str, str]:
-    """Liveness only. Dependency checks are added when the service starts using them."""
-    return {"status": "ok"}
+async def health(request: Request) -> dict[str, Any]:
+    """Never raises. A health endpoint that can fail is one more thing to debug."""
+    svc: Services | None = getattr(request.app.state, "services", None)
+    postgres, redis_ok = await asyncio.gather(pool.reachable(), bus.reachable())
+
+    body: dict[str, Any] = {
+        "status": "ok" if postgres and redis_ok else "degraded",
+        "postgres_reachable": postgres,
+        "redis_reachable": redis_ok,
+        "checkpointer": checkpointer_if_open() is not None,
+        "provider": config.LLM_PROVIDER,
+        "models": {
+            "commander": config.COMMANDER_MODEL,
+            "specialist": config.SPECIALIST_MODEL,
+            "key_configured": bool(config.GROQ_API_KEY),
+        },
+        "tracing": tracing.enabled(),
+    }
+
+    if svc is not None:
+        body["uptime_seconds"] = round(time.monotonic() - svc.started_at, 1)
+        body["degraded"] = svc.degraded
+        body["mcp"] = svc.registry.summary() if svc.registry else {}
+        body["specialists"] = svc.runner.specialists() if svc.runner else []
+        body["runs_in_flight"] = svc.runner.in_flight if svc.runner else []
+        body["intake"] = svc.intake is not None
+        body["outbox_worker"] = svc.outbox is not None
+    else:
+        body["status"] = "starting"
+
+    if postgres:
+        try:
+            body["outbox"] = await repo.outbox_depth()
+        except Exception:
+            body["outbox"] = {}
+    return body

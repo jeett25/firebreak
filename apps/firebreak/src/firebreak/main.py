@@ -1,15 +1,140 @@
+"""The Firebreak service.
+
+Startup is written to **degrade rather than refuse**. Postgres missing, Redis missing, no
+model key, an MCP server that will not answer -- each is recorded in `degraded` and reported
+by `/health`, and the process still starts. The reason is in PROJECT.md section 4.2: when
+Firebreak is unwell the human incident tracker must keep working and must be able to say
+*why* the AI responder is unavailable. A container that exits on a missing dependency can
+say nothing at all.
+
+The order matters. Postgres first, because the checkpointer and every repository need it.
+Then Redis, the tool registry and the graph. Intake starts last, because accepting an alert
+before the graph can run it would mean acknowledging work nobody is going to do.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import time
+from collections.abc import AsyncIterator
+
 from fastapi import FastAPI
 
+from firebreak import config
 from firebreak.api import alerts, health, webhooks
+from firebreak.api.deps import Services
+from firebreak.api.stream import router as stream_router
+from firebreak.db import pool
+from firebreak.events import bus
+from firebreak.graph.runner import Runner
 from firebreak.log import configure_logging
+from firebreak.outbox.worker import OutboxWorker
+from firebreak.sevline import SevlineClient
+from firebreak.telemetry import tracing
+from firebreak.tools.mcp import ToolRegistry
+
+logger = logging.getLogger(__name__)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    degraded: dict[str, str] = {}
+    sevline = SevlineClient()
+    registry = ToolRegistry()
+    runner = Runner(registry)
+    redis_client = None
+    intake = None
+    outbox = None
+
+    if not config.DATABASE_URL:
+        degraded["postgres"] = "DATABASE_URL is not set"
+    else:
+        try:
+            await pool.open_pool()
+            await runner.prepare()
+        except Exception as exc:  # noqa: BLE001 - reported, not fatal
+            degraded["postgres"] = f"{type(exc).__name__}: {exc}"
+            logger.exception("could not open Postgres; Firebreak starts degraded")
+
+    try:
+        redis_client = await bus.open_redis()
+        await redis_client.ping()
+    except Exception as exc:  # noqa: BLE001
+        degraded["redis"] = f"{type(exc).__name__}: {exc}"
+        redis_client = None
+        logger.exception("could not reach Redis; alerts cannot be accepted")
+
+    if not sevline.has_token:
+        degraded["sevline"] = "SEVLINE_SERVICE_TOKEN is not set; run `make token`"
+    if not config.GROQ_API_KEY:
+        degraded["model"] = "GROQ_API_KEY is not set; runs will escalate immediately"
+
+    tracing.configure()
+
+    # Loaded eagerly so a dead tool server is a log line at boot rather than a surprise
+    # three minutes into an incident.
+    loaded = await registry.load_all()
+    if registry.errors:
+        degraded["mcp"] = ", ".join(f"{k}: {v}" for k, v in registry.errors.items())
+
+    if "postgres" not in degraded:
+        if config.OUTBOX_ENABLED:
+            outbox = OutboxWorker(sevline)
+            await outbox.start()
+        if config.INTAKE_ENABLED and redis_client is not None:
+            from firebreak.intake.consumer import Intake
+
+            intake = Intake(redis_client=redis_client, sevline=sevline, start_run=runner.start)
+            await intake.start()
+        # Runs interrupted by a restart resume from their checkpoints.
+        resumed = await runner.sweep()
+        if resumed:
+            logger.info("resumed interrupted runs", extra={"fields": {"count": resumed}})
+
+    app.state.services = Services(
+        redis=redis_client,
+        sevline=sevline,
+        registry=registry,
+        runner=runner,
+        intake=intake,
+        outbox=outbox,
+        started_at=time.monotonic(),
+        degraded=degraded,
+    )
+    logger.info(
+        "firebreak started",
+        extra={
+            "fields": {
+                "degraded": sorted(degraded),
+                "mcp_tools": {server: len(tools) for server, tools in loaded.items()},
+                "specialists": runner.specialists(),
+            }
+        },
+    )
+
+    try:
+        yield
+    finally:
+        # Intake first: stop taking work before stopping the things that do it.
+        if intake is not None:
+            await intake.stop()
+        await runner.stop()
+        if outbox is not None:
+            await outbox.stop()
+        await sevline.aclose()
+        await bus.close_redis()
+        await pool.close_pool()
+        logger.info("firebreak stopped")
 
 
 def create_app() -> FastAPI:
     configure_logging()
-    app = FastAPI(title="Firebreak")
+    app = FastAPI(title="Firebreak", lifespan=lifespan)
     app.include_router(health.router)
     app.include_router(alerts.router)
     app.include_router(webhooks.router)
+    app.include_router(stream_router)
     return app
 
 

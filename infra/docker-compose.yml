@@ -239,11 +239,32 @@ services:
     build:
       context: ../apps/firebreak
     restart: unless-stopped
+    ports:
+      # Localhost only, like the MCP servers: the public path is Caddy's /agent/*.
+      - '127.0.0.1:8000:8000'
     environment:
       # Internal name, not through Caddy: the agent's calls never leave the network.
       SEVLINE_URL: http://sevline-api:4000
       SEVLINE_SERVICE_TOKEN: ${SEVLINE_SERVICE_TOKEN:-}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET in infra/.env}
+      DATABASE_URL: postgresql://firebreak:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}@postgres:5432/firebreak
+      REDIS_URL: redis://redis:6379/0
+      # Models. Without GROQ_API_KEY the service still starts; every run escalates at once
+      # and says so, which is what /health reports too.
+      LLM_PROVIDER: ${LLM_PROVIDER:-groq}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      COMMANDER_MODEL: ${COMMANDER_MODEL:-openai/gpt-oss-120b}
+      SPECIALIST_MODEL: ${SPECIALIST_MODEL:-openai/gpt-oss-20b}
+      # Budgets. A run that passes either stops and escalates with what it has.
+      RUN_COST_CAP_USD: ${RUN_COST_CAP_USD:-2.0}
+      RUN_DEADLINE_SECONDS: ${RUN_DEADLINE_SECONDS:-600}
+      AGENT_MAX_TOOL_CALLS: ${AGENT_MAX_TOOL_CALLS:-6}
+      # Tracing, both optional. The collector only exists under the `lab` profile, so the
+      # default is empty and spans are simply not exported with `make up`.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: firebreak
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-firebreak}
       MCP_PROMETHEUS_URL: http://mcp-prometheus:9001/mcp
       MCP_JAEGER_URL: http://mcp-jaeger:9002/mcp
       MCP_OPENSEARCH_URL: http://mcp-opensearch:9003/mcp

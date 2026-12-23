@@ -6,7 +6,7 @@ FLAGS := infra/otel-demo/run/flagd/demo.flagd.json
 NET = $(shell $(COMPOSE) config --format json | python3 -c \
         "import json,sys; print(json.load(sys.stdin)['networks']['default']['name'])")
 
-.PHONY: dev up lab down logs seed token flag mcp-smoke eval replay
+.PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -41,6 +41,17 @@ mcp-smoke: ## Call every tool on every MCP server, or one with S=jaeger
 	  --volume "$(CURDIR)/mcp/scripts":/scripts:ro \
 	  ghcr.io/astral-sh/uv:python3.12-bookworm-slim \
 	  uv run --quiet --no-project --with mcp==1.30.0 /scripts/smoke.py $(or $(S),all)
+
+# Start a run without waiting for a real alert. See infra/send_alert.py for the options.
+#   make alert S=payment K=ServiceHighErrorRate
+alert: ## Inject a test alert into Firebreak's intake
+	@python3 infra/send_alert.py $(or $(S),cart) $(or $(K),ServiceHighErrorRate) $(ARGS)
+
+runs: ## List Firebreak's recent runs
+	@curl -fsS localhost:8000/agent/runs | python3 -m json.tool
+
+migrate: ## Run Alembic against the running stack (the container does this at boot too)
+	$(COMPOSE) exec firebreak alembic upgrade head
 
 # Fail loudly so nobody mistakes a placeholder for a working target.
 replay:
