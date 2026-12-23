@@ -36,11 +36,11 @@ flag: ## List fault flags, or set one: make flag KEY=paymentFailure VALUE=100%
 
 # The client runs mcp 1.x on purpose: that is the major version langchain-mcp-adapters pins, while
 # the servers run 2.x. uv fetches it on the fly, so this needs no image of its own.
-mcp-smoke: ## Call every tool on an MCP server: make mcp-smoke S=prometheus
+mcp-smoke: ## Call every tool on every MCP server, or one with S=jaeger
 	@docker run --rm --network $(NET) \
 	  --volume "$(CURDIR)/mcp/scripts":/scripts:ro \
 	  ghcr.io/astral-sh/uv:python3.12-bookworm-slim \
-	  uv run --quiet --no-project --with mcp==1.30.0 /scripts/smoke.py $(or $(S),prometheus)
+	  uv run --quiet --no-project --with mcp==1.30.0 /scripts/smoke.py $(or $(S),all)
 
 # Fail loudly so nobody mistakes a placeholder for a working target.
 replay:

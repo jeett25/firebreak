@@ -83,17 +83,16 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
       result. Approve has a confirm step for tier 2; reject needs a reason; 409 is handled.
 - [x] Postmortem editor with "accept draft" and a diff between the draft and the human version.
 
-## Session 5: MCP servers 🟡
-_Being built one server at a time, each reviewed by the owner before the next starts._
+## Session 5: MCP servers ✅
 - [x] `mcp-prometheus`: `query`, `query_range`, `list_metrics`, `alerts`. Results are trimmed
       and summarised so they stay small.
-- [ ] `mcp-jaeger`: `search_traces`, `get_trace` (condensed span tree), `service_dependencies`.
-- [ ] `mcp-opensearch`: `search_logs` (service, level, time range, text), with capped output.
-- [ ] `mcp-changes`: change-log table + flagd watcher → `recent_changes`, `flag_state`, `flag_history`.
-- [ ] `mcp-sevline`: create incident, add finding, create action, get action, write postmortem draft.
-- [ ] All servers use streamable HTTP, run in compose, and have healthchecks. Show each one
-      working with a small client script. _(done for `mcp-prometheus`; `mcp/scripts/smoke.py`
-      grows one entry per server.)_
+- [x] `mcp-jaeger`: `search_traces`, `get_trace` (condensed span tree), `service_dependencies`.
+- [x] `mcp-opensearch`: `search_logs` (service, level, time range, text), with capped output.
+- [x] `mcp-changes`: change-log table + flagd watcher → `recent_changes`, `flag_state`, `flag_history`.
+- [x] `mcp-sevline`: create incident, add finding, create action, get action, write postmortem draft.
+- [x] All servers use streamable HTTP, run in compose, and have healthchecks. Show each one
+      working with a small client script. `mcp/scripts/smoke.py` covers all five:
+      `make mcp-smoke` runs 41 calls across 22 tools.
 
 ## Session 6: Firebreak core graph ⬜
 - [ ] Postgres models and Alembic migrations: runs, findings, cost, outbox.
@@ -160,7 +159,8 @@ _Being built one server at a time, each reviewed by the owner before the next st
 - MongoDB 8, Postgres 16 with pgvector 0.8.6, Redis 7, Caddy 2, Node 22, Python 3.12
 - Firebreak: FastAPI 0.168.4, Pydantic 2.14.4, Uvicorn 0.58.0 (`apps/firebreak/uv.lock`)
 - MCP servers: MCP Python SDK **2.4.1** (v2 API: `MCPServer`, not `FastMCP`), httpx 0.29.0,
-  Pydantic 2.14.4 (`mcp/prometheus/uv.lock`). The smoke client runs mcp **1.30.0** on purpose —
+  Pydantic 2.14.4; `mcp-changes` also pins `psycopg[binary]` 3.3.11. One `uv.lock` per server
+  under `mcp/*/uv.lock`. The smoke client runs mcp **1.30.0** on purpose —
   the major version `langchain-mcp-adapters` 0.3.2 pins — so the v1-client/v2-server split is
   checked every time it runs.
 
@@ -190,6 +190,36 @@ _(anything found but not fixed, with the session it belongs to)_
   (Session 10) so the caps and the `direction` heuristic can be exercised without the lab.
 - **Session 6:** `MCP_PROMETHEUS_URL` is set on the `firebreak` service in compose but nothing
   reads it yet. The agents connect in Session 6.
+- **Session 11:** `get_trace` (mcp-jaeger) has no *successful* call in the smoke plan: it needs a
+  live trace id and `smoke.py` cannot feed one call's output into the next. Its success path is
+  verified by hand only. The same limitation makes `mcp/scripts/smoke.py` hardcode `INC-7` and a
+  seeded action id. Threading ids between steps is a smoke-runner change.
+- **Session 11:** `AGENT_CAPABILITIES` in `mcp/sevline/src/mcp_sevline/sevline.py` is a hand-copied
+  mirror of `ROLE_CAPABILITIES.agent` in `packages/shared/src/roles.js`. The import-time assertion
+  catches a route that escapes the *copy*, but nothing catches the copy drifting from the JS. A test
+  that reads the JS file belongs here.
+- **Session 9:** Sevline's `savePostmortemDraft` `$set`s the whole `postmortemDraft` subdocument, so
+  re-writing a draft a responder has **accepted** silently clears `acceptedBy`/`acceptedAt`.
+  `mcp-sevline` refuses that write, but any other client would clobber it. The API should refuse it
+  or `$set` only the content fields. (Found while building `mcp-sevline`; `apps/` was out of scope.)
+- **Session 10:** `mcp-opensearch`'s `log_volume` uses a `date_histogram` whose `fixed_interval`
+  aligns to the clock, not to `start`: 12 buckets over 60m came back as 13, the first beginning
+  15:25:00 for a window starting 15:27:14. Edge buckets are partial, so the reported "peak" can be
+  one of them. Needs the `offset` parameter.
+- **Session 10:** the multi-chunk path in `mcp-jaeger`'s NDJSON reader is unexercised — Jaeger
+  2.23.0 emitted a single chunk even for a 12.4 MB answer. Also `service_dependencies` cannot be
+  narrowed to one service: Jaeger's endpoint has no filter.
+- **Session 6:** `mcp-changes` opens a new Postgres connection per tool call (0.12-0.18s idle, 1-5s
+  loaded). Session 6 needs a pool for Firebreak anyway; both should share it.
+- **Session 8:** the remediation service should write its own `change_log` row rather than being
+  discovered as an anonymous flagd edit. Also, a flag changed while `mcp-changes` is down is dated
+  at reconciliation time and any intermediate value is lost.
+- **Environment, not code:** with the lab plus four parallel builds, host load hit 25 and OpenSearch
+  spent ~50 minutes not answering at all (400 MB heap in a 1 GiB container, host swap full; its log
+  shows `[gc] overhead, spent [17.2s] collecting in the last [21.9s]` and a cluster-state update
+  that `took [7.6m]`). It recovered unaided. Expect occasional `opensearch_reachable: false` and
+  20s tool calls on a busy laptop; re-run `make mcp-smoke` on a quiet machine before trusting any
+  timing figure.
 - **Session 10:** the latency alert is loose because this Mac is slow. Check it against the latency
   fault flags, and expect diagnosis times here to be slower than on real hardware.
 - **Session 11:** `npx prettier --check .` (a CI step) fails on `CLAUDE.md` and the hand-written
@@ -385,3 +415,54 @@ _(newest at the bottom; format below)_
   with series x points.
 - **Left half-done:** nothing in this server. The other four servers are the rest of Session 5.
 - **Next:** `mcp-jaeger`, after the owner has read and tested this one.
+
+### Session 5 (parts 2-5 of 5): the remaining four MCP servers, 2026-12-23
+- **How it was run:** the owner asked for the other four servers to be built in parallel. Four
+  agents each owned exactly one `mcp/<name>/` directory and were forbidden the shared files;
+  compose wiring, `mcp/scripts/smoke.py`, the docs and the commits were done here afterwards, so no
+  two writers ever touched the same file. Each was briefed with API facts verified against the live
+  lab first, so none of them had to guess at an upstream.
+- **Done:** `mcp-jaeger` (`search_traces`, `get_trace`, `service_dependencies`, `list_services`),
+  `mcp-opensearch` (`search_logs`, `log_services`, `log_volume`), `mcp-changes` (`recent_changes`,
+  `flag_state`, `flag_history`, plus the flagd watcher that creates the history they serve) and
+  `mcp-sevline` (eight tools, the agent's write path into the record). All five are in compose with
+  healthchecks, published on `127.0.0.1` only, and `firebreak` now waits on all five.
+- **Files:** `mcp/{jaeger,opensearch,changes,sevline}/**` (each: `pyproject.toml`, `uv.lock`,
+  `Dockerfile`, `.dockerignore`, `README.md`, `src/mcp_<name>/*.py`), `mcp/scripts/smoke.py`,
+  `infra/docker-compose.yml`, `Makefile`, `docs/{PROGRESS,PROJECT,EXPLAINERS}.md`, and fixes to
+  `mcp/prometheus/src/mcp_prometheus/{prom,server}.py`.
+- **Run it:** `make lab`, then `make mcp-smoke` for all five, or `make mcp-smoke S=jaeger` for one.
+  Health: `curl localhost:900{1,2,3,4,5}/health`. `mcp-sevline` needs
+  `SEVLINE_SERVICE_TOKEN` in `infra/.env` (`make token ARGS="--name mcp-sevline"`) — a token was
+  issued and stored this session. **Do not `make seed` afterwards: it calls `dropDatabase()` and
+  deletes the service token.**
+- **Checked, after the agents finished and the machine was quiet:** `make mcp-smoke` = **41 calls
+  across 5 servers, 0 unexpected**, every server reporting `protocol: 2025-11-25` from an mcp 1.30.0
+  client against a 2.4.1 server. Exactly two deliberate failures per server, all ten arriving as
+  readable tool errors. Idempotency of the Sevline writes proven by running the block twice: 7
+  incidents before, 7 after. `mcp-sevline`'s capability guard proven by adding a forbidden route in
+  the running container — `RuntimeError: routes outside the Sevline 'agent' role:
+  {'close_incident': 'incident:transition'}`. `change_log` holds its 22 `flag_baseline` rows and
+  nothing from testing. Ruff clean on all five.
+- **Condensing, measured on live data:** `search_traces` on 20 checkout traces 1,921,308 -> 3,764
+  bytes (0.20%); a 194-span trace 199,510 -> 9,555 (4.8%); `search_logs` 133,324 -> 4,698 (28x, with
+  50 scanned lines collapsing to 9 distinct messages); `recent_changes` 14,989 -> 542 once baselines
+  were excluded; `get_incident` on INC-1 8,510 -> 3,197.
+- **Upstream facts worth keeping:** Jaeger 2.23.0 has **no v1 trace API** (`/api/traces` is 404),
+  serves only v3 under `/jaeger/ui` with `query.`-prefixed parameters and an NDJSON streaming body,
+  and **silently ignores `query.attributes[...]`** (a real filter and a nonsense one returned
+  byte-identical 304,988-byte bodies), so `errors_only` is filtered server-side. `/api/dependencies`
+  is the one surviving v1-shaped endpoint. The log index holds **eight spellings of three severity
+  levels** and 2,708 of 14,695 documents (every frontend-proxy access log) have no severity at all,
+  so level filtering goes through the OTel `severity.number` floor. flagd rewrites its file in
+  place, so the watcher polls rather than watching the inode.
+- **Fixed here, not by an agent:** `mcp-prometheus`'s `/health` made an upstream request, which is
+  what flipped it to `unhealthy` under load while it was serving fine; it now reports what the last
+  real tool call saw and probes only on `?probe=1`. `mcp-sevline`'s health probe could block for 20s
+  against a 15s healthcheck budget and now has its own 2s leash. Compose's MCP healthchecks moved to
+  a patient `x-mcp-timing` anchor.
+- **Left half-done:** nothing in Session 5's list. See the open issues above, especially that
+  `get_trace`'s success path and `mcp-sevline`'s incident references are not covered by the smoke
+  runner because it cannot chain ids.
+- **Next:** Session 6 (Firebreak core graph). It is the first session that writes agent code rather
+  than tool surfaces, and it consumes these five servers through `langchain-mcp-adapters`.

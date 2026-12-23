@@ -8,6 +8,18 @@ x-timing: &timing
   interval: 30s
   retries: 3
 
+# The MCP servers need their own, far more patient timing. Measured on this 8 GB Mac while the lab
+# and four builds were running: `import mcp` alone took over 40s in-container (242s at worst), and
+# a loaded upstream took over 30s to answer. With 120s and a 30s probe timeout the servers were
+# marked unhealthy while they were serving tool calls perfectly well -- and `firebreak` has
+# `depends_on: service_healthy` on all five, so a false unhealthy blocks the whole stack.
+x-mcp-timing: &mcp-timing
+  start_period: 420s
+  start_interval: 5s
+  interval: 60s
+  timeout: 20s
+  retries: 5
+
 include:
   # Upstream files are unmodified copies; every change of ours is in overrides.yml.
   - path:
@@ -143,8 +155,85 @@ services:
         - CMD
         - python
         - -c
-        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:9001/health', timeout=3)
-      <<: *timing
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:9001/health', timeout=15)
+      <<: *mcp-timing
+
+  mcp-jaeger:
+    build:
+      context: ../mcp/jaeger
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:9002:9002'
+    environment:
+      # Jaeger 2.x serves its query API under this base path, and only the v3 API.
+      JAEGER_URL: http://jaeger:16686/jaeger/ui
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:9002/health', timeout=15)
+      <<: *mcp-timing
+
+  mcp-opensearch:
+    build:
+      context: ../mcp/opensearch
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:9003:9003'
+    environment:
+      OPENSEARCH_URL: http://opensearch:9200
+      LOG_INDEX_PATTERN: otel-logs-*
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:9003/health', timeout=15)
+      <<: *mcp-timing
+
+  mcp-changes:
+    build:
+      context: ../mcp/changes
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:9004:9004'
+    environment:
+      DATABASE_URL: postgresql://firebreak:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}@postgres:5432/firebreak
+      # The same file `make flag` edits. Read-only: this server never injects a fault.
+      FLAGD_FILE: /etc/flagd/demo.flagd.json
+    volumes:
+      - ./otel-demo/run/flagd:/etc/flagd:ro
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:9004/health', timeout=15)
+      <<: *mcp-timing
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mcp-sevline:
+    build:
+      context: ../mcp/sevline
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:9005:9005'
+    environment:
+      SEVLINE_URL: http://sevline-api:4000
+      SEVLINE_SERVICE_TOKEN: ${SEVLINE_SERVICE_TOKEN:-}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:9005/health', timeout=15)
+      <<: *mcp-timing
+    depends_on:
+      sevline-api:
+        condition: service_healthy
 
   firebreak:
     build:
@@ -156,6 +245,10 @@ services:
       SEVLINE_SERVICE_TOKEN: ${SEVLINE_SERVICE_TOKEN:-}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET in infra/.env}
       MCP_PROMETHEUS_URL: http://mcp-prometheus:9001/mcp
+      MCP_JAEGER_URL: http://mcp-jaeger:9002/mcp
+      MCP_OPENSEARCH_URL: http://mcp-opensearch:9003/mcp
+      MCP_CHANGES_URL: http://mcp-changes:9004/mcp
+      MCP_SEVLINE_URL: http://mcp-sevline:9005/mcp
     healthcheck:
       test:
         - CMD
@@ -169,6 +262,14 @@ services:
       redis:
         condition: service_healthy
       mcp-prometheus:
+        condition: service_healthy
+      mcp-jaeger:
+        condition: service_healthy
+      mcp-opensearch:
+        condition: service_healthy
+      mcp-changes:
+        condition: service_healthy
+      mcp-sevline:
         condition: service_healthy
 
 volumes:

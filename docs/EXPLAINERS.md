@@ -394,3 +394,174 @@ Binding `0.0.0.0` so other containers can reach the server silently turns it off
 **Interview angle:** *Isn't running two major versions asking for trouble?* Only if nothing checks
 it. MCP is a wire protocol with version negotiation, so the versions are independent by design —
 the discipline is having a test that fails the day that stops being true.
+
+### mcp-jaeger: traces, condensed (Session 5)
+**What it does:** gives the agents read-only Jaeger access as four MCP tools — `search_traces`,
+`get_trace`, `service_dependencies`, `list_services` — over streamable HTTP on port 9002 at `/mcp`.
+**How it works:** the tools are two-step by design. `search_traces` returns one line per trace (id,
+root service and operation, duration, span count, error count, services touched, first error
+message) so the agent chooses before it pays; `get_trace` then opens one id and returns only the
+interesting spans: every error span plus the chain of callers above it, the slowest chain from the
+root, then the slowest spans remaining until the cap. `jaeger.py` does the HTTP, `summarize.py`
+regroups OTLP batches into traces and does the condensing.
+**Why this design:** Jaeger is by far the most expensive upstream in the system. Two `checkout`
+traces over half an hour are **97,373 bytes** of OTLP JSON (~24k tokens); twenty are **1.92 MB**;
+four hundred are **12.4 MB**. Nearly all of it is per-batch resource blocks — `host.cpu.model.id`,
+`process.command_args`, the SDK version — and OTLP's oneOf attribute envelopes. So the span
+attributes are an *allow-list* of about sixteen request-shaped keys (route, rpc method, status
+code) and the resource block is dropped entirely except `service.name`. Measured: that same 20-trace
+search is **3,764 bytes** through this server (0.20% of raw), and a 194-span `frontend` trace goes
+from **199,510 bytes to 9,555** (4.8%) while keeping the error span, its message and its full call
+path.
+**Watch out:** Jaeger 2.x has no v1 trace API at all (`/api/traces` is a 404) and serves only v3
+under `/jaeger/ui`, where every query parameter is prefixed `query.` and `/api/v3/traces` is a
+gRPC-gateway *streaming* endpoint whose body may be several newline-separated `{"result": ...}`
+chunks. `/api/dependencies` is the one survivor of the old v1 shape, in Unix milliseconds. `/health` also
+deliberately makes no upstream request: the compose healthcheck allows three seconds and Jaeger
+under load takes longer than that, so probing there marks the container unhealthy whenever Jaeger
+is merely slow — and everything with `depends_on: service_healthy` stops with it. Also:
+`query.attributes[...]` is accepted and then **silently ignored** — byte-identical answers for
+`rpc.system=grpc` and for a key that does not exist — so `errors_only` is filtered in this server,
+over-fetching four times the requested limit to compensate, and says so in the result.
+**Where:** `mcp/jaeger/src/mcp_jaeger/{server,jaeger,summarize,models,timeparse,config}.py`.
+**See it working:** `make lab`, then `make mcp-smoke S=jaeger`, or
+`curl -s localhost:9002/health` → `{"status":"ok","jaeger_url":"http://jaeger:16686/jaeger/ui","last_upstream_ok":null}`,
+and `curl -s "localhost:9002/health?probe=1"` adds `"probe_ok"` if you want Jaeger actually poked.
+**Interview angle:** *Why not return the whole trace and let the model decide?* A trace is a tree
+and a model reading a flat list of 91 spans reads the first ten and guesses. Selecting by error and
+by critical path gives it the span that answers the question — on a real failure here,
+`frontend/executing api route (pages) /api/checkout` carrying
+`14 UNAVAILABLE: shipping error: failed POST to shipping service: … EOF` — and the `depth` numbers
+keep the call path readable even where spans were dropped. Two calls, 2.1 MB of upstream JSON, 12k
+characters out.
+
+### mcp-opensearch: the log server (Session 5)
+**What it does:** gives the agents read-only access to the demo shop's application logs as three
+MCP tools — `search_logs`, `log_services`, `log_volume` — over streamable HTTP on port 9003 at
+`/mcp`, with `GET /health` beside it.
+**How it works:** `MCPServer` turns three type-hinted functions into tools; `queries.py` builds the
+OpenSearch request bodies, `opensearch.py` issues them, `summarize.py` shrinks what comes back.
+Two quirks of this index are solved once in `queries.py` rather than in each tool: exact filters
+must use the `.keyword` sub-field while full-text search must not, and severity is written eight
+different ways (counted on 2026-12-23: `INFO` 5338, `info` 3395, `Information` 1162, `error` 1004,
+`warn` 621, `ERROR` 201, `WARN` 198, `Warning` 9), so `level` filters on the OTel
+`severity.number` floor instead, which is spelling-proof.
+**Why this design:** three choices carry the weight. (1) *Read-only is structural*: `opensearch.py`
+holds a four-entry table of read endpoints (`_search`, `_count`, `_cat/indices`, `_mapping`), each
+pinned to one method, and `_request` takes a key into that table rather than a URL, so `_bulk`,
+`_delete_by_query` and every `_cluster` path are unreachable by construction. Two of the four are
+POST, which is not a hole: in OpenSearch the verb says nothing about mutation — `POST _search`
+only reads — so the guarantee is the path table, not the method. (2) *Two reductions, not one*:
+per line, a 2.7 kB `_source` (mostly `host.cpu.*`, `process.command_args`, SDK versions) is cut to
+the fields an SRE reads; across lines, messages are fingerprinted with ids and numbers replaced by
+placeholders and identical fingerprints collapse into one entry with a `repeated` count and a
+`first_time`. A flood of 18 identical "API request failed" is one finding, not 18 lines.
+(3) *Every cap is named*: `hits_total`, `hits_scanned`, `truncated`, `collapsed` and a `note` that
+says what was dropped and what to do instead — in this lab the note also warns that a `level`
+filter silently excludes the 2,708 frontend-proxy access logs that carry no severity field at all.
+**Also:** times accept `now-15m` (`timeparse.py` is the Prometheus copy); `log_services` and
+`log_volume` run with `size: 0`, answering "who is angry" and "when did it start" without
+transferring a single document; `/health` reports OpenSearch as information, on a 1.5s leash, so a
+starved index cannot mark this container unhealthy.
+**Where:** `mcp/opensearch/src/mcp_opensearch/{server,opensearch,queries,summarize,models,timeparse,config}.py`.
+**See it working:** `make lab`, then `make mcp-smoke S=opensearch`, or
+`curl localhost:9003/health`. On live data `search_logs` returned 50 scanned lines of 66 matching
+as 9 distinct messages, 4,698 bytes against 133,324 bytes of raw `_source` — a 28× reduction.
+**Interview angle:** *Why not filter logs on the severity string?* Because eight spellings of three
+levels appear in one index (`ERROR`, `error`, `Information`…) and a sixth of the documents have no
+severity at all. Filtering on `severity.text == "ERROR"` quietly drops two-thirds of the real
+errors, and the agent reports a healthy service. The OTel `severity.number` floor is the only
+spelling-proof filter, and the documents with no severity have to be called out in the result
+rather than vanished.
+
+### mcp-changes: the server that writes its own history (Session 5)
+**What it does:** answers "what changed just before the incident started" as three MCP tools —
+`recent_changes`, `flag_state`, `flag_history` — over streamable HTTP on port 9004 at `/mcp`.
+**How it works:** it is two halves. A **watcher**, started from the MCP `lifespan`, polls the lab's
+flagd file every two seconds and appends a row to a `change_log` table in Postgres whenever a
+flag's `defaultVariant` differs from the last value it recorded. The **tools** are a read-only
+surface over that table plus the live file. On first start the watcher records every flag's current
+value as a `flag_baseline` row, so `flag_state` works immediately and a later change has something
+to be a change *from*.
+**Why this design:** the other four tool servers wrap an API that already exists. This one has to
+**create** the history it serves — nothing in the lab records when a flag changed. flagd reloads
+its file and forgets; `make flag` rewrites the file and forgets. But in this lab a fault *is* a
+flag change, so if nobody writes it down the Change agent has nothing to answer with.
+Three choices carry the weight. (1) *Read-only is structural even though this process writes*:
+`changelog.py` holds two statement tables, `_SELECTS` (all SELECT) and `_WRITES`, and two classes —
+`ChangeLogReader` can only reach `_SELECTS`, `ChangeLogWriter` can only reach `_WRITES`, and only
+the watcher is ever given a writer. The tools are handed a reader and the flag file and nothing
+else, so there is no code path from a tool to an INSERT, and no tool takes raw SQL. On top of that
+every reader connection is opened `read_only`, so Postgres itself refuses a write on the tools'
+sessions: a bug that put an INSERT into `_SELECTS` would fail with *cannot execute INSERT in a
+read-only transaction* rather than succeed. (2) *Poll, don't watch the inode*: `make flag` rewrites
+the file **in place**, because flagd holds a watch on it, so an inode-based watch would see
+nothing at all. A `stat()` every two seconds with a content hash behind it catches an in-place
+write for almost nothing and needs no inotify in the container. (3) *The timestamp is the file's,
+not ours*: `occurred_at` is the file's mtime, so a change is dated when it was made rather than
+when we noticed — which is the whole point when the agent is lining a change up against a metric
+that turned at 14:02:30. In the measured run the gap between the two was 6.4 seconds.
+**Also:** `recent_changes` is built around the question an investigator actually asks: `before` the
+incident start, `within` 30m, and every row carries `seconds_before_window_end`, which is then
+literally "how long before the incident this landed". The table has `source` and `kind` columns, so
+a deploy, a container restart or a Session 8 remediation action is one more kind of change rather
+than a schema migration. Baseline records are excluded from `recent_changes` by default — returning
+22 rows that each say "nothing changed" cost 14,989 characters of prompt in the first version.
+`/health` reports the flag file and Postgres as information, never as liveness, and never opens a
+connection of its own: the watcher pings Postgres every 30s and the route serves that answer with a
+`database_checked_at` beside it.
+**Where:** `mcp/changes/src/mcp_changes/{server,changelog,watcher,flagfile,summarize,models,
+timeparse,config}.py`, `mcp/scripts/smoke.py`, `infra/docker-compose.yml`.
+**See it working:** `make lab`, then `make mcp-smoke S=changes`, and
+`curl -s localhost:9004/health`. After `make flag KEY=paymentFailure VALUE=100%`, within about two
+seconds `recent_changes` returns `flagd paymentFailure: 'off' -> '100%'` with the mtime of the
+edit, and the container log shows `change_log #N: paymentFailure 'off' -> '100%'`.
+**Interview angle:** *Why does a read-only tool server write to a database?* Because the question
+it exists to answer has no upstream. Observability tells you what is broken; it does not tell you
+what someone did. The interesting part is keeping the write path from becoming an agent-reachable
+write path — two statement tables, two classes, one of which the tools are never handed, and a
+`read_only` session underneath as a second, independent layer.
+
+### mcp-sevline: the agent's own voice in the record (Session 5)
+**What it does:** gives the agents eight MCP tools over Sevline's REST API — `list_incidents`,
+`get_incident`, `list_actions`, `get_action`, `create_incident`, `add_finding`, `propose_action`,
+`write_postmortem_draft` — over streamable HTTP on port 9005 at `/mcp`.
+**How it works:** the same `MCPServer` shape as `mcp-prometheus`: type-hinted Python functions
+become tools, the docstring is what the model reads when choosing, the type hints become the JSON
+Schema its arguments are validated against. `sevline.py` issues the HTTP request with a bearer
+service token; `summarize.py` shrinks the answer. Incidents are addressed by their human key
+("INC-3"), which the client resolves to the ObjectId Sevline's routes take and then memoises.
+**Why this design:** this is the one tool server that writes, so the whole design is about where
+the boundary sits. (1) *The boundary is a capability table, not a HTTP method.* The other four
+servers are GET-only; "agents never get write access" means the *target system*, and writing its
+own findings to the tracker is exactly what the agent is for. So `sevline.py` holds `_ROUTES`, the
+complete set of requests the process can ever issue, each tagged with the Sevline capability it
+spends, plus `AGENT_CAPABILITIES` copied verbatim from `packages/shared/src/roles.js`. An
+import-time check rejects any route whose capability is outside the `agent` role, so the container
+will not start if someone adds one — "can the agent close an incident?" is answered by reading one
+file. (2) *Nothing outside the role is offered at all*, not even as a tool that would 403: there is
+no tool for moving status, taking command, deciding an action or writing the final postmortem,
+because a tool that exists is a tool the model will try, and an agent that keeps being told
+"forbidden" burns steps and looks broken. (3) *Bad calls fail at the MCP boundary.* The argument
+types mirror Sevline's Zod schemas field for field (title 5–120, confidence 0–1, rationale ≥10
+chars, at most 8 services), so `confidence: 1.5` comes back naming the field instead of as an
+opaque 400 from Express a round-trip later.
+**Also:** every write is idempotent and the tool descriptions say so, because a retried tool call
+is the normal case, not the exception — `alertFingerprint` for an incident, `findingId` for a
+finding, `idempotencyKey` for a proposal, and for the postmortem draft (which Sevline has no key
+for) this server compares the stored draft first and skips an identical write. It also refuses to
+overwrite a draft a responder has already accepted, because Sevline's route replaces the whole
+subdocument and would silently clear their acceptance.
+**Where:** `mcp/sevline/src/mcp_sevline/{server,sevline,summarize,models,config}.py`,
+`mcp/scripts/smoke.py`, `infra/docker-compose.yml`.
+**See it working:** `make up && make mcp-smoke S=sevline`. `get_incident INC-3` returns the five
+seeded findings by id and the tier-2 `disable_flag` proposal with `status: "proposed"` and
+`note: "waiting on a responder. Nothing has run."`; `add_finding` with the same `finding_id` twice
+returns `created: false` the second time.
+**Interview angle:** *Doesn't a write tool break "agents never get write access"?* The rule is
+about the target system, and that path runs through the remediation service with a human approval
+in front of it. What this server writes is the agent's own evidence into the tracker — and the
+rule it does have to satisfy is "the agent may never decide", which is why the role has
+`action:create` but not `action:decide`. The enforcement being a table that fails at import, rather
+than a convention, is the whole point: the capability list is in one JS file and one Python file,
+and they are checked against each other.
