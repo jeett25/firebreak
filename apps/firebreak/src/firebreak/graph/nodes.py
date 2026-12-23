@@ -1,0 +1,395 @@
+"""The graph's nodes.
+
+Each one does a small, nameable thing and publishes what it did. The node boundaries are
+also the checkpoint boundaries, so they are drawn where a run could sensibly be resumed:
+after the plan, after the fan-out joins, after the proposal.
+
+Every node that can fail catches its own failure and returns an escalation rather than
+raising. A run that dies with a stack trace tells a responder nothing; a run that escalates
+with partial findings tells them what is known and what to check.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from typing import Any
+
+from langgraph.runtime import Runtime
+from langgraph.types import Send
+
+from firebreak.agents import commander
+from firebreak.agents.models import BudgetExceeded, ModelUnavailable
+from firebreak.agents.specialist import run_specialist
+from firebreak.db import repo
+from firebreak.events import bus
+from firebreak.outbox import writes
+
+from .state import IncidentState, RunContext, SpecialistTask
+
+logger = logging.getLogger(__name__)
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+async def open_run(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str, Any]:
+    """Assemble what the agents are told, from the run's own rows.
+
+    Read from Postgres rather than taken from the caller so that a resumed run reconstructs
+    the same context, and so the eval runner can seed a run by writing rows.
+    """
+    run_id = state["run_id"]
+    run = await repo.get_run(run_id)
+    if run is None:
+        raise RuntimeError(f"run {run_id} is not in the database")
+    alerts = await repo.run_alerts(run_id)
+
+    context = {
+        "title": run["title"],
+        "severity": run["severity"],
+        "services": list(run["services"] or []),
+        "now": _now(),
+        "alerts": [
+            {
+                "status": alert["status"],
+                "name": (alert["labels"] or {}).get("alertname", "alert"),
+                "service": (alert["labels"] or {}).get("service_name")
+                or (alert["labels"] or {}).get("service", ""),
+                "startsAt": alert["starts_at"].isoformat() if alert["starts_at"] else "unknown",
+                "summary": (alert["annotations"] or {}).get("summary", ""),
+            }
+            for alert in alerts
+        ],
+    }
+
+    await repo.update_run(run_id, status="investigating")
+    await bus.publish(
+        run_id,
+        "run",
+        {
+            "runId": run_id,
+            "status": "investigating",
+            "startedAt": run["started_at"].isoformat(),
+            "model": {
+                "commander": runtime.context.commander_model_name,
+                "specialist": runtime.context.specialist_model_name,
+            },
+            "incident": run["sevline_key"] or "",
+        },
+    )
+    return {
+        "context": context,
+        "sevline_incident_id": run["sevline_incident_id"] or "",
+        "sevline_key": run["sevline_key"] or "",
+        "status": "investigating",
+    }
+
+
+async def plan(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str, Any]:
+    """Ask the Commander what this investigation has to settle, and who to send."""
+    run_id = state["run_id"]
+    ctx = runtime.context
+    step_id = "s-plan"
+    await bus.publish(
+        run_id,
+        "step",
+        {"id": step_id, "agent": "commander", "label": "Planning", "status": "running"},
+    )
+    try:
+        written = await commander.plan(
+            meter=ctx.meter,
+            model=ctx.commander_model,
+            model_name=ctx.commander_model_name,
+            context=state["context"],
+            specialists=ctx.available,
+        )
+    except (BudgetExceeded, ModelUnavailable) as exc:
+        await bus.publish(run_id, "step", {"id": step_id, "agent": "commander", "status": "failed"})
+        return {
+            "plan": None,
+            "dispatched": [],
+            "escalation": {
+                "reason": "Firebreak could not plan this investigation.",
+                "trigger": str(exc),
+                "whatIsKnown": "nothing: the run stopped before any specialist ran",
+                "whatToCheck": ["Whether Firebreak's model provider is reachable and funded."],
+            },
+            "status": "escalated",
+        }
+
+    # The Commander may only dispatch specialists this run actually has. A name outside the
+    # list is dropped rather than attempted, and if it dispatches none, all of them run --
+    # an incident with no investigation is the worse failure.
+    dispatched = [agent for agent in written.dispatched if agent in ctx.available]
+    if not dispatched:
+        dispatched = list(ctx.available)
+
+    payload = {
+        "summary": written.summary,
+        "steps": list(written.steps),
+        "dispatched": dispatched,
+    }
+    await repo.update_run(run_id, plan=payload)
+    await bus.publish(run_id, "plan", payload)
+    await bus.publish(
+        run_id,
+        "step",
+        {
+            "id": step_id,
+            "agent": "commander",
+            "status": "done",
+            "durationMs": int(ctx.meter.elapsed_seconds * 1000),
+        },
+    )
+    await bus.publish(run_id, "cost", ctx.meter.snapshot())
+    return {"plan": payload, "dispatched": dispatched}
+
+
+def fan_out(state: IncidentState) -> list[Send] | str:
+    """One `Send` per dispatched specialist: this is the parallel fan-out.
+
+    Returning a list of `Send` is what makes LangGraph run the specialist node several times
+    at once, each with its own payload, and join them through the `findings` reducer.
+    """
+    if state.get("escalation"):
+        return "finish"
+    dispatched = state.get("dispatched") or []
+    if not dispatched:
+        return "synthesise"
+    return [
+        Send(
+            "specialist",
+            SpecialistTask(
+                run_id=state["run_id"],
+                agent=agent,
+                step_id=f"s-{agent}",
+                context=state["context"],
+                plan=state.get("plan"),
+            ),
+        )
+        for agent in dispatched
+    ]
+
+
+async def specialist(task: SpecialistTask, runtime: Runtime[RunContext]) -> dict[str, Any]:
+    """One specialist. Runs in parallel with the others; returns its findings for the reducer."""
+    ctx = runtime.context
+    agent = task["agent"]
+    context = dict(task["context"])
+    context["plan"] = task.get("plan")
+
+    tools = await ctx.registry.for_agent(agent)
+    result = await run_specialist(
+        agent=agent,
+        meter=ctx.meter,
+        model=ctx.specialist_model,
+        model_name=ctx.specialist_model_name,
+        tools=tools,
+        server_of=ctx.registry.server_of,
+        run_id=task["run_id"],
+        context=context,
+        step_id=task["step_id"],
+    )
+
+    # Persisted and queued as they are produced, not at the end: a run that dies during
+    # synthesis has still put its evidence in front of a human.
+    for finding in result.findings:
+        await repo.save_finding(finding, task["run_id"])
+        await bus.publish(task["run_id"], "finding", finding)
+        await writes.queue_finding(task["run_id"], finding)
+
+    return {
+        "findings": result.findings,
+        "specialist_summaries": [
+            {
+                "agent": agent,
+                "summary": result.summary,
+                "noEvidenceReason": result.no_evidence_reason,
+                "error": result.error,
+                "toolCalls": len(result.tool_call_ids),
+            }
+        ],
+    }
+
+
+async def synthesise(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str, Any]:
+    """Rank the causes the findings actually support."""
+    run_id = state["run_id"]
+    ctx = runtime.context
+    # Deduplicated by id: two specialists running in parallel can pick the same finding id,
+    # and the Commander must not be shown the same observation twice and read it as two.
+    # Postgres already rejects the duplicate, so only the in-memory list needs this.
+    findings = list({f["id"]: f for f in (state.get("findings") or [])}.values())
+    step_id = "s-rank"
+    await bus.publish(
+        run_id,
+        "step",
+        {"id": step_id, "agent": "commander", "label": "Ranking hypotheses", "status": "running"},
+    )
+
+    if not findings:
+        await bus.publish(run_id, "step", {"id": step_id, "agent": "commander", "status": "done"})
+        return {
+            "hypotheses": [],
+            "headline": "No specialist produced a finding.",
+            "escalation": {
+                "reason": "No evidence was gathered, so there is nothing to conclude from.",
+                "trigger": "every specialist returned empty",
+                "whatIsKnown": "; ".join(
+                    s.get("noEvidenceReason", "") for s in state.get("specialist_summaries", [])
+                )
+                or "nothing",
+                "whatToCheck": ["Whether the telemetry stack and the MCP servers are reachable."],
+            },
+        }
+
+    try:
+        ranking = await commander.rank(
+            meter=ctx.meter,
+            model=ctx.commander_model,
+            model_name=ctx.commander_model_name,
+            context=state["context"],
+            findings=findings,
+        )
+    except (BudgetExceeded, ModelUnavailable) as exc:
+        await bus.publish(run_id, "step", {"id": step_id, "agent": "commander", "status": "failed"})
+        return {
+            "hypotheses": [],
+            "headline": "",
+            "escalation": {
+                "reason": "Firebreak gathered evidence but could not synthesise it.",
+                "trigger": str(exc),
+                "whatIsKnown": "; ".join(f["title"] for f in findings[:6]),
+                "whatToCheck": ["The findings below; they are complete, the conclusion is not."],
+            },
+        }
+
+    hypotheses = [
+        {
+            "id": h.hypothesis_id,
+            "cause": h.cause,
+            "service": h.service,
+            "category": h.category,
+            "confidence": h.confidence,
+            "evidenceIds": h.evidence_ids,
+            "reasoning": h.reasoning,
+        }
+        for h in ranking.hypotheses
+    ]
+    await repo.update_run(run_id, hypotheses=hypotheses)
+    await bus.publish(run_id, "hypotheses", hypotheses)
+    await bus.publish(run_id, "step", {"id": step_id, "agent": "commander", "status": "done"})
+    await bus.publish(run_id, "cost", ctx.meter.snapshot())
+
+    if hypotheses:
+        # The leading hypothesis goes on the incident timeline as a finding of its own, so a
+        # responder reading Sevline alone still sees the conclusion.
+        await writes.queue_hypothesis(run_id, hypotheses[0], ranking.headline)
+    return {"hypotheses": hypotheses, "headline": ranking.headline}
+
+
+async def decide(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str, Any]:
+    """Propose one catalog action, or escalate."""
+    run_id = state["run_id"]
+    ctx = runtime.context
+    if state.get("escalation"):
+        return {}
+
+    step_id = "s-propose"
+    await bus.publish(
+        run_id,
+        "step",
+        {"id": step_id, "agent": "commander", "label": "Choosing an action", "status": "running"},
+    )
+    try:
+        from firebreak.agents.schemas import RankedHypothesis, Ranking
+
+        ranking = Ranking(
+            headline=state.get("headline", ""),
+            hypotheses=[
+                RankedHypothesis(
+                    hypothesis_id=h["id"],
+                    cause=h["cause"],
+                    service=h["service"],
+                    category=h["category"],
+                    confidence=h["confidence"],
+                    evidence_ids=h["evidenceIds"],
+                    reasoning=h["reasoning"],
+                )
+                for h in state.get("hypotheses", [])
+            ],
+        )
+        outcome = await commander.propose(
+            meter=ctx.meter,
+            model=ctx.commander_model,
+            model_name=ctx.commander_model_name,
+            context=state["context"],
+            findings=list({f["id"]: f for f in (state.get("findings") or [])}.values()),
+            ranking=ranking,
+        )
+    except (BudgetExceeded, ModelUnavailable) as exc:
+        await bus.publish(run_id, "step", {"id": step_id, "agent": "commander", "status": "failed"})
+        return {
+            "escalation": {
+                "reason": "Firebreak reached a conclusion but could not propose a fix.",
+                "trigger": str(exc),
+                "whatIsKnown": state.get("headline", ""),
+                "whatToCheck": ["The ranked hypotheses above."],
+            }
+        }
+
+    await bus.publish(run_id, "step", {"id": step_id, "agent": "commander", "status": "done"})
+    await bus.publish(run_id, "cost", ctx.meter.snapshot())
+
+    if outcome.proposal is not None:
+        await repo.update_run(run_id, proposal=outcome.proposal)
+        await bus.publish(run_id, "proposal", outcome.proposal)
+        return {"proposed_action": outcome.proposal}
+    return {"escalation": outcome.escalation}
+
+
+async def finish(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str, Any]:
+    """Record how the run ended.
+
+    `awaiting_approval` is where a successful Session 6 run stops. Session 8 replaces this
+    node's tail with `interrupt()`, so the run pauses here rather than ending, and resumes on
+    the approval webhook.
+    """
+    run_id = state["run_id"]
+    escalation = state.get("escalation")
+    status = (
+        "escalated"
+        if escalation
+        else ("awaiting_approval" if state.get("proposed_action") else "resolved")
+    )
+
+    if escalation:
+        await repo.update_run(run_id, escalation=escalation)
+        await writes.queue_escalation(run_id, escalation)
+    await repo.finish_run(run_id, status)
+    await bus.publish(
+        run_id,
+        "run",
+        {
+            "runId": run_id,
+            "status": status,
+            "headline": state.get("headline", ""),
+            "findings": len(state.get("findings") or []),
+        },
+    )
+    await bus.publish(run_id, "cost", runtime.context.meter.snapshot())
+    logger.info(
+        "run finished",
+        extra={
+            "fields": {
+                "run_id": run_id,
+                "status": status,
+                "findings": len(state.get("findings") or []),
+                "usd": round(runtime.context.meter.spend.usd, 4),
+                "seconds": round(runtime.context.meter.elapsed_seconds, 1),
+            }
+        },
+    )
+    return {"status": status}
