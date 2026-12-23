@@ -1,0 +1,164 @@
+"""What each model call must return.
+
+Groq's structured-output mode constrains decoding to a JSON Schema, but only if the schema
+is *strict*: every property listed in `required`, and `additionalProperties: false` on every
+object. So no field here is optional and none has a default the model may omit. Where a
+value can be absent the type carries the absence instead -- an empty string, an empty list,
+a confidence of 0 -- which is also better for the UI, because a missing key and a known-
+empty one look different to a reducer.
+
+Two of these schemas are deliberately small. A model asked for twelve fields fills twelve
+fields, whether or not it has twelve things to say, and padding is worse than silence in an
+incident.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Strict(BaseModel):
+    """Forbid extras here too, so a model that invents a key fails validation on our side as
+    well as on Groq's."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+# --- the Commander's plan --------------------------------------------------------------
+
+
+class InvestigationPlan(Strict):
+    summary: str = Field(description="One sentence: what this investigation is trying to settle.")
+    steps: list[str] = Field(
+        description="3 to 5 short steps, each naming what will be measured or read.",
+        max_length=6,
+    )
+    dispatched: list[str] = Field(
+        description=(
+            "Which specialists to run, from the list you were given. Only name ones that can "
+            "help with these alerts."
+        ),
+        max_length=6,
+    )
+
+
+# --- what a specialist reports -----------------------------------------------------------
+
+
+class ReportedFinding(Strict):
+    """One observation. `title` is what a responder sees in the timeline, so it states the
+    number, not the activity: 'cart error ratio 0.73' rather than 'checked cart errors'."""
+
+    finding_id: str = Field(
+        description=(
+            "A short stable id of your own, lowercase with hyphens, prefixed with your agent "
+            "name, e.g. 'f-metrics-cart-onset'."
+        )
+    )
+    kind: str = Field(description="One of: evidence, hypothesis, status.")
+    title: str = Field(description="Under 120 characters. State the finding, not the activity.")
+    body: str = Field(
+        description=(
+            "The reasoning, with the numbers and timestamps it rests on. Say plainly when a "
+            "measurement rules something out."
+        )
+    )
+    confidence: float = Field(
+        ge=0, le=1, description="How sure you are of this observation. 0 if you cannot judge."
+    )
+    tool_call_ids: list[str] = Field(
+        description="The ids of the tool calls this rests on, from the transcript.",
+        max_length=20,
+    )
+
+
+class SpecialistReport(Strict):
+    findings: list[ReportedFinding] = Field(
+        description="What you learned. One to four findings. Report nothing rather than padding.",
+        max_length=6,
+    )
+    summary: str = Field(description="One or two sentences for the Commander.")
+    no_evidence_reason: str = Field(
+        description=(
+            "If you found nothing useful, say why in one sentence -- the tool failed, the data "
+            "was flat, the window was wrong. Empty string if you did find something."
+        )
+    )
+
+
+# --- the Commander's synthesis -----------------------------------------------------------
+
+
+class RankedHypothesis(Strict):
+    hypothesis_id: str = Field(description="Short id, e.g. 'h1'.")
+    cause: str = Field(description="The cause, as one sentence a responder could act on.")
+    service: str = Field(description="The service at fault, or empty if it is not yet clear.")
+    category: str = Field(
+        description="One of: feature flag, deploy, dependency, capacity, configuration, unknown."
+    )
+    confidence: float = Field(ge=0, le=1, description="0 to 1, across all hypotheses.")
+    evidence_ids: list[str] = Field(
+        description=(
+            "finding_ids from the findings you were given. A hypothesis with no evidence ids "
+            "is not a hypothesis."
+        ),
+        max_length=20,
+    )
+    reasoning: str = Field(description="Why this ranking, naming the evidence that moved it.")
+
+
+class Ranking(Strict):
+    hypotheses: list[RankedHypothesis] = Field(
+        description="Most likely first. Two to four, including the ones you ruled out and why.",
+        max_length=5,
+    )
+    headline: str = Field(description="One sentence a responder can read as the current answer.")
+
+
+# --- the Commander's proposal --------------------------------------------------------------
+
+
+class ActionParams(Strict):
+    """Every parameter any catalog action takes, as a closed set of named strings.
+
+    A free-form `dict[str, str]` cannot be strict -- an open map is the one thing Groq's
+    strict mode forbids -- and having to name the fields turns out to be the better design:
+    the model cannot invent a parameter name, only leave one empty. `as_dict()` drops the
+    empties, and `catalog.validate_params` then rejects any that do not belong to the action.
+    """
+
+    flag: str = Field(description="Feature flag key, for disable_flag and enable_flag.")
+    service: str = Field(
+        description="Service name, for restart_service, scale_service, rollback_deploy."
+    )
+    replicas: str = Field(description="Replica count as a string, for scale_service.")
+    to_version: str = Field(description="Target version, for rollback_deploy.")
+
+    def as_dict(self) -> dict[str, str]:
+        return {k: v for k, v in self.model_dump().items() if str(v).strip()}
+
+
+class ProposedAction(Strict):
+    action_type: str = Field(description="Exactly one name from the action catalog you were given.")
+    params: ActionParams = Field(
+        description="Fill only the parameters that action takes. Leave the others as empty strings."
+    )
+    rationale: str = Field(
+        description="At least a sentence: why this action, resting on which evidence."
+    )
+    evidence_refs: list[str] = Field(
+        description="finding_ids supporting this action.", max_length=20
+    )
+    blast_radius: str = Field(description="What else this touches, and what recovers if it works.")
+    undo_plan: str = Field(description="How it is reversed, and how fast.")
+    confidence: float = Field(ge=0, le=1, description="How sure you are this is the right fix.")
+
+
+class Escalation(Strict):
+    """Produced instead of an action when the run cannot responsibly propose one."""
+
+    reason: str = Field(description="Why this needs a human, in one sentence.")
+    what_is_known: str = Field(description="The findings that do hold, briefly.")
+    what_to_check: list[str] = Field(
+        description="What a responder should look at next.", max_length=6
+    )
