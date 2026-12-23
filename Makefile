@@ -1,8 +1,12 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 DEV := $(COMPOSE) -f infra/docker-compose.dev.yml
 FLAGS := infra/otel-demo/run/flagd/demo.flagd.json
+# Lazy (=, not :=) so it is only resolved when a target uses it. Asked rather than hard-coded: the
+# OTel Demo's compose file renames the default network, so the usual <project>_default is wrong.
+NET = $(shell $(COMPOSE) config --format json | python3 -c \
+        "import json,sys; print(json.load(sys.stdin)['networks']['default']['name'])")
 
-.PHONY: dev up lab down logs seed token flag eval replay
+.PHONY: dev up lab down logs seed token flag mcp-smoke eval replay
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -29,6 +33,14 @@ token: ## Issue a Sevline service token for Firebreak (prints it once)
 
 flag: ## List fault flags, or set one: make flag KEY=paymentFailure VALUE=100%
 	@python3 infra/otel-demo/set_flag.py $(KEY) $(VALUE)
+
+# The client runs mcp 1.x on purpose: that is the major version langchain-mcp-adapters pins, while
+# the servers run 2.x. uv fetches it on the fly, so this needs no image of its own.
+mcp-smoke: ## Call every tool on an MCP server: make mcp-smoke S=prometheus
+	@docker run --rm --network $(NET) \
+	  --volume "$(CURDIR)/mcp/scripts":/scripts:ro \
+	  ghcr.io/astral-sh/uv:python3.12-bookworm-slim \
+	  uv run --quiet --no-project --with mcp==1.30.0 /scripts/smoke.py $(or $(S),prometheus)
 
 # Fail loudly so nobody mistakes a placeholder for a working target.
 replay:

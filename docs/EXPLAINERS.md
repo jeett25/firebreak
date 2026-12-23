@@ -336,3 +336,61 @@ changes only on click.
 changes as the rail advances. The route chunk is 57.2 KB gzipped against a 120 KB budget.
 **Interview angle:** *Why an IntersectionObserver instead of scroll position?* One callback the
 browser owns, fired only on a crossing, instead of layout reads on every frame.
+
+### mcp-prometheus: the first tool server (Session 5)
+**What it does:** gives the agents read-only Prometheus access as four MCP tools — `query`,
+`query_range`, `list_metrics`, `alerts` — over streamable HTTP on port 9001 at `/mcp`.
+**How it works:** `MCPServer` turns four type-hinted Python functions into tools. The function name
+is the tool name, the docstring is the description the model reads when choosing, and the type
+hints become the JSON Schema the SDK validates arguments against, so a malformed call never reaches
+our code. `prom.py` then issues the HTTP request, and `summarize.py` shrinks the answer.
+**Why this design:** three choices carry the weight. (1) *Read-only is structural*: `prom.py` has a
+fixed table of five `/api/v1/*` paths and only ever issues GET, so "agents never get write access"
+is checkable by reading one file, not a promise. The `read_only_hint` annotation is a label for the
+host; the path table is the guarantee. (2) *Results are summarised, not returned*: one
+`query_range` over 30 minutes at a 15s step returned 125 series and 148,609 characters of raw JSON
+(~37k tokens, per step, per agent). The same call through this server is 10,973 characters,
+because each series is replaced by its shape — min, max, avg, first, last, `peak_at`, `direction`,
+and 12 evenly spaced samples. Raw output grows with series × points; ours is bounded by
+`max_series × (9 fields + max_points)` whatever is asked. (3) *Every cap is reported*: the result
+carries `series_total`, `truncated` and a `note` that names the number dropped and suggests a `by
+(...)` clause. A silent truncation is how an agent concludes "only two services are affected" when
+fourteen were.
+**Also:** times accept `now-15m`, because an LLM asked for "the last 15 minutes" will write a
+plausible absolute timestamp in the wrong hour and Prometheus will answer it without complaint.
+Range series are sorted by peak before capping, so the cap drops quiet series rather than whichever
+Prometheus listed last. `/health` reports Prometheus as information, not liveness: Prometheus is in
+the `lab` profile and legitimately absent, and a strict check would stop `make up` finishing.
+**Where:** `mcp/prometheus/src/mcp_prometheus/{server,prom,summarize,models,timeparse,config}.py`,
+`mcp/scripts/smoke.py`, `infra/docker-compose.yml`, `Makefile`.
+**See it working:** `make lab`, then `make mcp-smoke S=prometheus`. With
+`make flag KEY=paymentFailure VALUE=100%` the `alerts` tool returns payment at 100% and checkout at
+62.5% — the fault and its blast radius — and `query_range` reports `direction: "rising"` with
+`peak_at` at the minute the flag went on.
+**Interview angle:** *Why not just hand the model raw Prometheus JSON?* Cost and accuracy. Cost,
+because a 37k-token tool result is paid for at every subsequent step of the conversation. Accuracy,
+because no model reasons over 3,000 floats — it reads the first few and guesses. Returning the
+shape of each series gives it the thing it actually needs to say "this started at 14:03 and is
+still getting worse", in 7% of the tokens.
+
+### MCP SDK v2 server with a v1 client (Session 5)
+**What it does:** lets the tool servers run the current MCP SDK (2.4.1) while Firebreak's client
+stays on 1.x, which is what `langchain-mcp-adapters` pins.
+**How it works:** they are separate containers with separate dependency sets, so there is no
+resolver conflict — only a wire-protocol question. A v2 server advertises older protocol versions,
+and a 1.x client negotiates down to `2025-11-25` against it.
+**Why this design:** v2 renamed `FastMCP` to `MCPServer` and reworked the run and mount API, so
+writing the servers against 1.x would mean writing them twice. Pinning the whole project to 1.x
+to match one transitive dependency is the tail wagging the dog. The risk is that the interop
+breaks, so `mcp/scripts/smoke.py` is deliberately written against 1.x: the proof runs on every
+smoke check rather than waiting to surface in Session 6.
+**Watch out:** the SDK only enables DNS-rebinding protection by itself when bound to localhost.
+Binding `0.0.0.0` so other containers can reach the server silently turns it off, so
+`transport_security()` sets the Host allowlist explicitly.
+**Where:** `mcp/prometheus/pyproject.toml`, `mcp/prometheus/src/mcp_prometheus/server.py`,
+`mcp/scripts/smoke.py`, `Makefile`.
+**See it working:** `make mcp-smoke S=prometheus` prints `server: mcp-prometheus 0.1.0` and
+`protocol: 2025-11-25` from a client running mcp 1.30.0.
+**Interview angle:** *Isn't running two major versions asking for trouble?* Only if nothing checks
+it. MCP is a wire protocol with version negotiation, so the versions are independent by design —
+the discipline is having a test that fails the day that stops being true.

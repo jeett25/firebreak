@@ -83,15 +83,17 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
       result. Approve has a confirm step for tier 2; reject needs a reason; 409 is handled.
 - [x] Postmortem editor with "accept draft" and a diff between the draft and the human version.
 
-## Session 5: MCP servers ⬜
-- [ ] `mcp-prometheus`: `query`, `query_range`, `list_metrics`, `alerts`. Results are trimmed
+## Session 5: MCP servers 🟡
+_Being built one server at a time, each reviewed by the owner before the next starts._
+- [x] `mcp-prometheus`: `query`, `query_range`, `list_metrics`, `alerts`. Results are trimmed
       and summarised so they stay small.
 - [ ] `mcp-jaeger`: `search_traces`, `get_trace` (condensed span tree), `service_dependencies`.
 - [ ] `mcp-opensearch`: `search_logs` (service, level, time range, text), with capped output.
 - [ ] `mcp-changes`: change-log table + flagd watcher → `recent_changes`, `flag_state`, `flag_history`.
 - [ ] `mcp-sevline`: create incident, add finding, create action, get action, write postmortem draft.
 - [ ] All servers use streamable HTTP, run in compose, and have healthchecks. Show each one
-      working with a small client script.
+      working with a small client script. _(done for `mcp-prometheus`; `mcp/scripts/smoke.py`
+      grows one entry per server.)_
 
 ## Session 6: Firebreak core graph ⬜
 - [ ] Postgres models and Alembic migrations: runs, findings, cost, outbox.
@@ -157,6 +159,10 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
   OpenSearch 3.10.1), Alertmanager 0.35.1
 - MongoDB 8, Postgres 16 with pgvector 0.8.6, Redis 7, Caddy 2, Node 22, Python 3.12
 - Firebreak: FastAPI 0.168.4, Pydantic 2.14.4, Uvicorn 0.58.0 (`apps/firebreak/uv.lock`)
+- MCP servers: MCP Python SDK **2.4.1** (v2 API: `MCPServer`, not `FastMCP`), httpx 0.29.0,
+  Pydantic 2.14.4 (`mcp/prometheus/uv.lock`). The smoke client runs mcp **1.30.0** on purpose —
+  the major version `langchain-mcp-adapters` 0.3.2 pins — so the v1-client/v2-server split is
+  checked every time it runs.
 
 ## Open issues / follow-ups
 _(anything found but not fixed, with the session it belongs to)_
@@ -176,6 +182,14 @@ _(anything found but not fixed, with the session it belongs to)_
   confirmed: requests time out while services warm up, and traffic is so low that one failure passes
   5%. Consider a minimum error count in the rule. Until then, wait for alerts to clear before
   injecting a fault, and check for alerts that were already firing.
+- **Session 5:** `mcp/scripts/smoke.py` is a demo, not an assertion. It checks only `isError`, so a
+  tool that answers with wrong *numbers* still passes. Real coverage lands as Python tests in
+  Session 11; the per-server `PLANS` entries are reusable as fixtures there.
+- **Session 5:** `summarize.py` is pure and takes Prometheus's raw payload, but has no recorded
+  payload to run against. Capture one into `evals/cassettes/` when the cassette layer is built
+  (Session 10) so the caps and the `direction` heuristic can be exercised without the lab.
+- **Session 6:** `MCP_PROMETHEUS_URL` is set on the `firebreak` service in compose but nothing
+  reads it yet. The agents connect in Session 6.
 - **Session 10:** the latency alert is loose because this Mac is slow. Check it against the latency
   fault flags, and expect diagnosis times here to be slower than on real hardware.
 - **Session 11:** `npx prettier --check .` (a CI step) fails on `CLAUDE.md` and the hand-written
@@ -336,3 +350,38 @@ _(newest at the bottom; format below)_
 - **Half-done:** nothing. The compatibility utilities (`field`, `label`, `btn*`) added in Session 3
   have been removed now that every page uses the real primitives.
 - **Next:** Session 5 (MCP servers).
+
+### Session 5 (part 1 of 5): mcp-prometheus, 2026-12-23
+- **Scope:** by the owner's decision, Session 5's five MCP servers are built and reviewed one at a
+  time. This entry covers `mcp-prometheus` only; the session stays 🟡.
+- **Done:** the first tool server. Four read-only tools (`query`, `query_range`, `list_metrics`,
+  `alerts`) on streamable HTTP at `:9001/mcp`, with `GET /health` beside them. A GET-only
+  Prometheus client over a fixed table of five `/api/v1/*` paths. A summariser that replaces each
+  series with its shape (min/max/avg/first/last, `peak_at`, `direction`, evenly spaced samples),
+  sorts by peak before capping, and reports every cap in `truncated` and `note`. A time parser
+  accepting `now-15m`. Pydantic result models, so the model is told the output schema before it
+  calls. An explicit Host allowlist, because the SDK only auto-enables DNS-rebinding protection on
+  localhost. Compose service, healthcheck, `firebreak` depends on it, and `make mcp-smoke`.
+- **Files:** `mcp/prometheus/{pyproject.toml,uv.lock,Dockerfile,.dockerignore,README.md}`,
+  `mcp/prometheus/src/mcp_prometheus/{__init__,__main__,config,timeparse,prom,models,summarize,server}.py`,
+  `mcp/scripts/smoke.py`, `infra/docker-compose.yml`, `Makefile`, `docs/{PROJECT,EXPLAINERS}.md`.
+- **Run it:** `make lab`, wait for the warm-up alerts to clear, then `make mcp-smoke S=prometheus`.
+  `curl localhost:9001/health` works without the lab. Inject with
+  `make flag KEY=paymentFailure VALUE=100%` and re-run the smoke; `make flag KEY=paymentFailure VALUE=off`
+  afterwards. `make down` when finished — the lab makes this Mac slow.
+- **Checked against the live lab:** all four tools answered; seven smoke calls, nought unexpected.
+  With `paymentFailure=100%` the `alerts` tool returned payment at 100% and checkout at 62.5%
+  (the fault and its blast radius), and `query_range` on the error-ratio rule put payment first with
+  `direction: "rising"`, `peak_at` at 14:04 for a flag set at 14:02. Capping proven: 14 series
+  requested at `max_series=4` returned `series_total: 14, truncated: true` with a note naming the
+  count. Bad PromQL came back as `isError=True` carrying Prometheus's own parse error; a backwards
+  window was refused before any HTTP. With Prometheus stopped, `/health` stayed 200 with
+  `prometheus_reachable: false` and every tool returned a clear "the lab may not be running" error —
+  so `make up` without `--profile lab` still reaches healthy. Ruff clean.
+- **Interop proven, not assumed:** the smoke client runs mcp **1.30.0** against the **2.4.1** server
+  and negotiates protocol `2025-11-25`. That is the version split Session 6 needs.
+- **Measured:** `query_range` on `traces_span_metrics_calls_total` over 30 minutes at a 15s step is
+  148,609 characters raw (125 series) and 10,973 through this server — and bounded, where raw grows
+  with series x points.
+- **Left half-done:** nothing in this server. The other four servers are the rest of Session 5.
+- **Next:** `mcp-jaeger`, after the owner has read and tested this one.

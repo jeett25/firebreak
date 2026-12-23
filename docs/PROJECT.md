@@ -534,7 +534,8 @@ Record real values here as they're discovered:
   `traces_span_metrics_duration_milliseconds_bucket`, labelled `service_name`, `span_kind`
   (`SPAN_KIND_SERVER`) and `status_code` (`STATUS_CODE_ERROR`)
 - Jaeger UI and API base path: `http://jaeger:16686/jaeger/ui`
-- Library versions (LangGraph, MCP SDK, A2A SDK, Agents SDK, langchain-mcp-adapters): _
+- Library versions: MCP Python SDK **2.4.1** on the servers (v2: `MCPServer`, not `FastMCP`), httpx 0.29.0, Pydantic 2.14.4. Firebreak's MCP client will be **1.30.0**, the version
+  `langchain-mcp-adapters` 0.3.2 pins (`mcp<2.0.0`). LangGraph, A2A SDK and Agents SDK: _
 - Alert rules defined (`infra/prometheus/rules/services.yml`): `ServiceHighErrorRate` (over 5% for
   1 min) and `ServiceHighLatency` (p95 over 5 s for 5 min)
 
@@ -587,4 +588,9 @@ Record real values here as they're discovered:
 | 2026-12-23 | Typeface is Geist Sans and Geist Mono, replacing IBM Plex | Geist is tighter at small sizes and its mono is narrower, which the dense incident table needs. The bigger fix shipped with it: headings now carry optical tracking (−0.022em, −0.032em at display sizes) and the title-to-body size jump widened, because default tracking on large type is what reads as unstyled |
 | 2026-12-23 | The landing walkthrough is a scroll-driven console grouped into four acts, not a grid of ten cards | Ten items in a three-column grid orphans the last row, and ten equal cards of prose give the eye no path. Acts (Detect / Investigate / Decide / Learn) give the story shape, and the sticky stage shows the artifact each step produces instead of describing it |
 | 2026-12-23 | Unbuilt nav items keep a visible "Soon" tag and a tooltip naming what they will do | They were already disabled with a hover tooltip, and the owner still had to ask whether they were broken. A disabled control that cannot explain itself reads as a bug |
-
+| 2026-12-23 | MCP servers run the MCP Python SDK 2.4.1; Firebreak's client stays on 1.x | v2 renamed `FastMCP` to `MCPServer` and reworked the run/mount API, so building the servers against 1.x means building them twice. `langchain-mcp-adapters` 0.3.2 pins `mcp<2.0.0`, but servers and client are separate containers, so the only question is the wire protocol — and a 1.x client negotiates `2025-11-25` against a 2.x server. `mcp/scripts/smoke.py` is written against 1.x on purpose, so the interop is checked continuously rather than discovered in Session 6 |
+| 2026-12-23 | Every MCP tool result is summarised and capped, and says so | A `query_range` over 30 minutes at a 15s step returned 125 series and 148,609 characters of raw JSON; the same call through `mcp-prometheus` is 10,973. Raw output grows with series x points, ours is bounded. Each result carries `series_total`, `truncated` and a `note` naming what was dropped, because a silent cap is how an agent concludes "only two services are affected" when fourteen were |
+| 2026-12-23 | Read-only access is structural, not an annotation | `prom.py` has a fixed table of five `/api/v1/*` paths and only ever issues GET. `read_only_hint` is advice to the host; the path table is what makes "agents never get write access" checkable by reading one file |
+| 2026-12-23 | MCP tools accept relative times (`now-15m`) and the tool descriptions prefer them | An LLM asked for "the last 15 minutes" writes a plausible absolute timestamp in the wrong hour, and Prometheus answers it without complaint. Absolute and Unix forms still work |
+| 2026-12-23 | An MCP server's `/health` reports its upstream as information, never as liveness | Prometheus is in the `lab` profile and is legitimately absent during `make up`. A strict check would stop `make up` ever finishing, and `firebreak` depends on these servers being healthy |
+| 2026-12-23 | MCP servers are published on `127.0.0.1` only, and have no Caddy route | The owner needs to call them from the host while learning; nothing off-box should reach a tool surface |
