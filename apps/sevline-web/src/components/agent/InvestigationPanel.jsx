@@ -61,7 +61,7 @@ export function InvestigationPanel({ incidentId, aiStatus = 'idle' }) {
     <div className="panel flex flex-col">
       <div className="border-b border-line p-3">
         <PanelHeader aiStatus={aiStatus} />
-        {run.isMock && <ReplayNotice runId={run.mockRunId} onReplay={run.replay} />}
+        <ConnectionNotice connection={run.connection} runId={run.runId} onRetry={run.reload} />
       </div>
 
       <div className="relative">
@@ -121,21 +121,36 @@ function PanelHeader({ aiStatus }) {
 }
 
 /**
- * Said once, quietly, and not styled as an error: the panel is replaying a recording, and
- * claiming a live agent run on the owner's own screen would be a lie. It goes away with
- * the fixture when the real stream lands in Session 6.
+ * What the panel knows about its own connection, said quietly and only when it is not the
+ * boring case. A panel that silently shows a stale run while the stream is down is the lie
+ * this replaced the fixture notice with.
+ *
+ * `live` says nothing: the steps arriving are the evidence, and a green badge for "working"
+ * is noise on a page a responder is reading under pressure.
  */
-function ReplayNotice({ runId, onReplay }) {
+function ConnectionNotice({ connection, runId, onRetry }) {
+  if (connection === 'live' || connection === 'finished') return null;
+
+  const text = {
+    connecting: 'Connecting to the agent stream\u2026',
+    none: 'Firebreak has no run for this incident yet.',
+    offline: 'The agent stream is unreachable. Sevline is unaffected; the run may still be going.',
+  }[connection];
+
+  if (!text) return null;
+
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-line bg-sunken/60 px-2 py-1.5">
       <p className="min-w-0 flex-1 text-xs text-muted">
-        Recorded run <span className="mono text-ink">{runId}</span>, replayed here while the agents
-        are being built. Nothing is running now.
+        {text}
+        {runId && <span className="mono ml-1 text-ink">{runId}</span>}
       </p>
-      <Button variant="ghost" size="xs" onClick={onReplay}>
-        <RotateCcw className="size-3.5" strokeWidth={1.5} aria-hidden />
-        Replay
-      </Button>
+      {connection !== 'connecting' && (
+        <Button variant="ghost" size="xs" onClick={onRetry}>
+          <RotateCcw className="size-3.5" strokeWidth={1.5} aria-hidden />
+          Retry
+        </Button>
+      )}
     </div>
   );
 }

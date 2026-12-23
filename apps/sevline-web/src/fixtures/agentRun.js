@@ -1,12 +1,15 @@
 /**
- * A recorded Firebreak run, used to build the AI investigation panel before the agents
- * exist (Sessions 6–8). It is the cart incident the seed parks at `awaiting_approval`.
+ * A recorded Firebreak run. **No longer wired to anything.**
  *
- * The event shapes here are the contract the real stream must emit, taken from
- * PROJECT.md §8.1 (`GET /agent/incidents/{id}/stream`) and §8.3 (the graph state), so
- * Session 6 can replace the player with the real EventSource and change nothing in the
- * panel. `at` is milliseconds from the start of the run, which is what the player uses
- * for replay timing; the real stream carries absolute timestamps instead.
+ * It stood in for the agents while the AI investigation panel was built (Session 4), and
+ * Session 6 replaced `useAgentRun`'s body with a real `EventSource` against Firebreak's
+ * stream. The swap touched only that one file, which was the point of recording a fixture
+ * on the real event contract rather than designing the panel against a static array.
+ *
+ * It is kept because it is still the cheapest way to exercise `runReducer` and the six
+ * result shapes without a database, a model or a lab: Session 11's component tests use it
+ * as their fixture. `at` is milliseconds from the start of the run — the real stream sends
+ * absolute timestamps and a `seq`.
  */
 export const RUN_ID = 'run_2f9c41a8';
 

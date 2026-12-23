@@ -3,7 +3,18 @@ import globals from 'globals';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
-  { ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**'] },
+  // `.venv` and `__pycache__` are Python build output. They only appear once somebody runs
+  // `uv sync` in apps/firebreak, and urllib3 ships a browser worker that ESLint will happily
+  // report six errors in.
+  {
+    ignores: [
+      '**/dist/**',
+      '**/coverage/**',
+      '**/node_modules/**',
+      '**/.venv/**',
+      '**/__pycache__/**',
+    ],
+  },
   js.configs.recommended,
   {
     files: [

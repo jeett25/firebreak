@@ -4,3 +4,10 @@ coverage
 package-lock.json
 # Unmodified upstream files
 infra/otel-demo/upstream
+
+# Python build output (apps/firebreak, mcp/*)
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.pyc

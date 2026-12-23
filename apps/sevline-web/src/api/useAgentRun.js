@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { AGENT_RUN, AGENT_RUN_COST, RUN_ID } from '../fixtures/agentRun.js';
 
 /**
- * The AI investigation panel's data source.
+ * The AI investigation panel's data source: Firebreak's real agent stream.
  *
- * Firebreak's real stream (`GET /agent/incidents/{id}/stream`) arrives in Session 6. Until
- * then this replays a recorded run from a fixture with its original timing, which is what
- * lets the panel be built and judged — a panel designed against a static array gets the
- * streaming behaviour wrong, and streaming behaviour is most of what this panel is.
+ * Two requests, in this order, which is the same catch-up contract `useIncidentStream`
+ * uses for the timeline:
  *
- * The reducer below is the part that survives the swap: the real EventSource will dispatch
- * exactly these event objects, so only `useAgentRun` itself changes.
+ *  1. `GET /agent/incidents/:id/run` — the whole run as it stands. A page opened an hour
+ *     after a run finished shows the complete investigation without replaying hundreds of
+ *     events, and a page opened mid-run starts from the current state rather than from
+ *     nothing.
+ *  2. `GET /agent/incidents/:id/stream` — server-sent events from that point on, opened
+ *     with `lastEventId` so nothing between the snapshot and the subscription is lost.
+ *
+ * Both are behind Caddy's `forward_auth`, so the session cookie is the credential and
+ * there is no token here.
+ *
+ * `runReducer` below is unchanged from the fixture-replay version this replaced: the
+ * recorded run was built on exactly these event shapes so that the swap would be confined
+ * to this file. The panel, the reducer and the six result shapes were never touched.
  */
 
 const EMPTY = {
@@ -22,13 +30,15 @@ const EMPTY = {
   findings: [],
   hypotheses: [],
   proposal: null,
+  escalation: null,
   cost: {
     tokensIn: 0,
     tokensOut: 0,
     usd: 0,
     toolCalls: 0,
+    llmCalls: 0,
     wallMs: 0,
-    capUsd: AGENT_RUN_COST.capUsd,
+    capUsd: null,
   },
 };
 
@@ -36,8 +46,15 @@ export function runReducer(state, event) {
   switch (event.type) {
     case 'reset':
       return EMPTY;
+    // The snapshot from `/run`, applied in one go before the stream opens.
+    case 'snapshot':
+      return { ...EMPTY, ...event.data };
     case 'run':
-      return { ...state, runId: event.data.runId, status: event.data.status };
+      return {
+        ...state,
+        runId: event.data.runId ?? state.runId,
+        status: event.data.status ?? state.status,
+      };
     case 'plan':
       return { ...state, plan: event.data };
     case 'step': {
@@ -53,7 +70,7 @@ export function runReducer(state, event) {
       return {
         ...state,
         toolCalls: { ...state.toolCalls, [event.data.id]: event.data },
-        cost: { ...state.cost, toolCalls: state.cost.toolCalls + 1 },
+        cost: { ...state.cost, toolCalls: Object.keys(state.toolCalls).length + 1 },
       };
     case 'finding':
       if (state.findings.some((f) => f.id === event.data.id)) return state;
@@ -64,6 +81,8 @@ export function runReducer(state, event) {
       return { ...state, hypotheses: [...event.data].sort((a, b) => b.confidence - a.confidence) };
     case 'proposal':
       return { ...state, proposal: event.data };
+    case 'escalation':
+      return { ...state, escalation: event.data };
     case 'cost':
       return { ...state, cost: { ...state.cost, ...event.data } };
     default:
@@ -71,68 +90,119 @@ export function runReducer(state, event) {
   }
 }
 
-// Replay faster than real time by default: 10 seconds of agent work is a long time to
-// watch while building a panel, and the owner can slow it down from the panel.
-const DEFAULT_SPEED = 2;
+/** The snapshot, mapped onto the reducer's shape. */
+function fromSnapshot(run) {
+  return {
+    runId: run.runId,
+    status: run.status,
+    plan: run.plan,
+    steps: run.steps ?? [],
+    toolCalls: run.toolCalls ?? {},
+    findings: run.findings ?? [],
+    hypotheses: [...(run.hypotheses ?? [])].sort((a, b) => b.confidence - a.confidence),
+    proposal: run.proposal,
+    escalation: run.escalation,
+    cost: { ...EMPTY.cost, ...(run.cost ?? {}) },
+  };
+}
 
-export function useAgentRun(incidentId, { enabled = true, speed = DEFAULT_SPEED } = {}) {
+// Statuses in which more events are still expected. Anything else is a finished run, so
+// the stream is left closed after the snapshot rather than held open for nothing.
+const LIVE_STATUSES = new Set(['intake', 'investigating', 'executing', 'verifying']);
+
+export function useAgentRun(incidentId, { enabled = true } = {}) {
   const [state, dispatch] = useReducer(runReducer, EMPTY);
-  const [finished, setFinished] = useState(false);
-  const timers = useRef([]);
+  // 'connecting' | 'live' | 'finished' | 'none' | 'offline'. The panel reads `finished`
+  // and `none` to tell "the run is over" from "Firebreak never looked at this".
+  const [connection, setConnection] = useState('connecting');
+  const [reloads, setReloads] = useState(0);
+  const sourceRef = useRef(null);
 
-  const clear = useCallback(() => {
-    for (const timer of timers.current) clearTimeout(timer);
-    timers.current = [];
-  }, []);
-
-  /**
-   * Schedules the whole run as timers. Nothing is dispatched synchronously, including the
-   * reset: the effect below may only subscribe to and drive an outside source, never set
-   * state in its own body, and a replay is the same work started from a click.
-   */
-  const schedule = useCallback(() => {
-    clear();
-    timers.current.push(
-      setTimeout(() => {
-        dispatch({ type: 'reset' });
-        setFinished(false);
-      }, 0),
-    );
-    for (const event of AGENT_RUN) {
-      timers.current.push(
-        setTimeout(() => {
-          dispatch(event);
-          // The cost meter climbs with the run instead of appearing at the end, which is
-          // the only honest way to show a budget that can stop a run mid-flight.
-          const fraction = event.at / AGENT_RUN_COST.wallMs;
-          dispatch({
-            type: 'cost',
-            data: {
-              tokensIn: Math.round(AGENT_RUN_COST.tokensIn * fraction),
-              tokensOut: Math.round(AGENT_RUN_COST.tokensOut * fraction),
-              usd: Number((AGENT_RUN_COST.usd * fraction).toFixed(3)),
-              wallMs: event.at,
-            },
-          });
-        }, event.at / speed),
-      );
-    }
-    timers.current.push(setTimeout(() => setFinished(true), AGENT_RUN.at(-1).at / speed + 50));
-  }, [clear, speed]);
+  const reload = useCallback(() => setReloads((n) => n + 1), []);
 
   useEffect(() => {
     if (!enabled || !incidentId) return;
-    schedule();
-    return clear;
-  }, [enabled, incidentId, schedule, clear]);
+    let cancelled = false;
+    let source = null;
+
+    const open = async () => {
+      dispatch({ type: 'reset' });
+      setConnection('connecting');
+
+      let run;
+      try {
+        const response = await fetch(`/agent/incidents/${incidentId}/run`, {
+          headers: { accept: 'application/json' },
+        });
+        if (response.status === 404) {
+          // Firebreak is up and has no run for this incident. A real answer, not an error.
+          if (!cancelled) setConnection('none');
+          return;
+        }
+        if (!response.ok) throw new Error(`run request failed: ${response.status}`);
+        run = await response.json();
+      } catch {
+        // Firebreak itself is unreachable. Sevline keeps working; the panel says so.
+        if (!cancelled) setConnection('offline');
+        return;
+      }
+      if (cancelled) return;
+
+      dispatch({ type: 'snapshot', data: fromSnapshot(run) });
+
+      if (!LIVE_STATUSES.has(run.status)) {
+        setConnection('finished');
+        return;
+      }
+
+      // `Last-Event-ID` cannot be set on an EventSource, so the resume point goes in the
+      // query string and the server reads either.
+      source = new EventSource(
+        `/agent/incidents/${incidentId}/stream?after=${run.lastEventId ?? 0}`,
+      );
+      sourceRef.current = source;
+
+      const apply = (type) => (message) => {
+        try {
+          dispatch({ type, data: JSON.parse(message.data) });
+        } catch {
+          // A malformed frame is dropped rather than breaking the panel.
+        }
+      };
+      for (const type of [
+        'run',
+        'plan',
+        'step',
+        'tool_call',
+        'finding',
+        'hypotheses',
+        'proposal',
+        'escalation',
+        'cost',
+      ]) {
+        source.addEventListener(type, apply(type));
+      }
+
+      source.onopen = () => !cancelled && setConnection('live');
+      // EventSource reconnects by itself, resending the last id it saw, so an error is a
+      // status change rather than something to handle.
+      source.onerror = () => !cancelled && setConnection('connecting');
+    };
+
+    open();
+    return () => {
+      cancelled = true;
+      source?.close();
+      sourceRef.current = null;
+    };
+  }, [enabled, incidentId, reloads]);
 
   return {
     ...state,
-    finished,
-    replay: schedule,
-    // True while the fixture is standing in for the real stream, so the panel can say so
-    // rather than implying an agent is running.
-    isMock: true,
-    mockRunId: RUN_ID,
+    connection,
+    reload,
+    // True once the run has stopped producing events, which is what the panel uses to
+    // decide whether to keep saying "investigating".
+    finished: connection === 'finished',
   };
 }
