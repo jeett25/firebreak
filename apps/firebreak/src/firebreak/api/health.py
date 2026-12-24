@@ -25,6 +25,7 @@ from firebreak import config
 from firebreak.db import pool, repo
 from firebreak.events import bus
 from firebreak.graph.graph import checkpointer_if_open
+from firebreak.rag import store
 from firebreak.telemetry import tracing
 
 from .deps import Services, services
@@ -71,4 +72,11 @@ async def health(request: Request) -> dict[str, Any]:
             body["outbox"] = await repo.outbox_depth()
         except Exception:
             body["outbox"] = {}
+        # An empty corpus is the quiet failure worth surfacing: retrieval returns nothing, the
+        # knowledge specialist reports an honest nothing, and the run looks merely unlucky rather
+        # than misconfigured.
+        try:
+            body["corpus"] = await store.stats()
+        except Exception:
+            body["corpus"] = {}
     return body

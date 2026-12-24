@@ -162,3 +162,86 @@ class Escalation(Strict):
     what_to_check: list[str] = Field(
         description="What a responder should look at next.", max_length=6
     )
+
+
+class KnowledgeQuery(Strict):
+    """The query the knowledge specialist wants to run."""
+
+    query: str = Field(description="The search query. One line, no quotes around the whole thing.")
+    service: str = Field(
+        description=(
+            "The service the query is about, exactly as the alert names it, or an empty string "
+            "if the question is not about one service."
+        )
+    )
+    should_search: bool = Field(
+        description=(
+            "False only if the incident is so unspecific that no search could help. Prefer true: "
+            "a cheap search that returns nothing is better than a guess."
+        )
+    )
+
+
+class RetrievalJudgement(Strict):
+    """Whether a retrieval answered the question, and what to try instead."""
+
+    is_sufficient: bool = Field(
+        description="True if at least one passage speaks directly to this incident."
+    )
+    reason: str = Field(description="One sentence on what the passages do or do not cover.")
+    better_query: str = Field(
+        description=(
+            "If insufficient, a substantially different query to try instead. Empty string if "
+            "the passages are sufficient."
+        )
+    )
+
+
+class KnowledgeFinding(Strict):
+    """What one retrieved passage says.
+
+    Separate from `ReportedFinding` because the evidence is a different kind of thing. A telemetry
+    specialist cites `tool_call_ids` -- the calls it made. The knowledge specialist cites
+    *passages*, and `runbooks/payment.md#Fix` is not a tool call id. Overloading the field would
+    have made every consumer guess which it was looking at.
+    """
+
+    finding_id: str = Field(
+        description="A short stable id of your own, e.g. 'f-knowledge-checkout-dependency'."
+    )
+    title: str = Field(description="Under 120 characters. State what the corpus says.")
+    body: str = Field(
+        description=(
+            "What the runbook or catalog entry says, quoting the specific claim where there is "
+            "one. Do not add diagnosis of your own."
+        )
+    )
+    confidence: float = Field(
+        ge=0,
+        le=1,
+        description=(
+            "How directly the passage addresses this incident -- not how much you believe the "
+            "runbook."
+        ),
+    )
+    citations: list[str] = Field(
+        description=(
+            "The citations of the passages this rests on, copied exactly from the brackets above "
+            "each passage, e.g. 'runbooks/payment.md#Fix'."
+        ),
+        max_length=8,
+    )
+
+
+class KnowledgeReport(Strict):
+    findings: list[KnowledgeFinding] = Field(
+        description="What the corpus says. One to four. Nothing rather than padding.",
+        max_length=6,
+    )
+    summary: str = Field(description="One or two sentences for the Commander.")
+    no_evidence_reason: str = Field(
+        description=(
+            "If the passages do not address this incident, say so in one sentence. Empty string "
+            "if they do."
+        )
+    )

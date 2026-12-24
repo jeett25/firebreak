@@ -30,6 +30,7 @@ from firebreak.events import bus
 from firebreak.graph.runner import Runner
 from firebreak.log import configure_logging
 from firebreak.outbox.worker import OutboxWorker
+from firebreak.rag import embed, ingest
 from firebreak.sevline import SevlineClient
 from firebreak.telemetry import tracing
 from firebreak.tools.mcp import ToolRegistry
@@ -78,6 +79,26 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if registry.errors:
         degraded["mcp"] = ", ".join(f"{k}: {v}" for k, v in registry.errors.items())
 
+    # Retrieval. Both steps are best-effort for the same reason everything else here is: an
+    # incident with no runbooks is worse served by a service that refused to start than by one
+    # that investigates with three specialists instead of four.
+    corpus: dict[str, object] = {}
+    if "postgres" not in degraded:
+        models_ready = await embed.warm()
+        if not all(models_ready.values()):
+            degraded["retrieval"] = ", ".join(
+                f"{k} model unavailable" for k, ok in models_ready.items() if not ok
+            )
+        try:
+            # On every start. It is a hash comparison per chunk when nothing changed, so the
+            # cost of doing it always is far below the cost of a human forgetting to.
+            corpus = await ingest.ingest(config.KNOWLEDGE_ROOT)
+            if not corpus.get("chunks"):
+                degraded["corpus"] = f"no documents found at {config.KNOWLEDGE_ROOT}"
+        except Exception as exc:  # noqa: BLE001
+            degraded["corpus"] = f"{type(exc).__name__}: {exc}"
+            logger.exception("corpus ingest failed; knowledge retrieval will find nothing")
+
     if "postgres" not in degraded:
         if config.OUTBOX_ENABLED:
             outbox = OutboxWorker(sevline)
@@ -92,6 +113,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if resumed:
             logger.info("resumed interrupted runs", extra={"fields": {"count": resumed}})
 
+    app.state.corpus = corpus
     app.state.services = Services(
         redis=redis_client,
         sevline=sevline,

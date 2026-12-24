@@ -34,7 +34,10 @@ logger = logging.getLogger(__name__)
 # Session 6 ships three of the six agents in PROJECT.md section 8.4. TraceLog needs no new
 # code -- its servers and brief are already here -- but it is listed in Session 7 together
 # with Knowledge, so it is enabled by env rather than silently shipped early.
-DEFAULT_SPECIALISTS = ("metrics", "change", "tracelog")
+# Knowledge runs alongside the three telemetry specialists rather than before them. It costs no
+# tool calls and its answer does not depend on theirs, so serialising it would add latency for
+# nothing -- and the Commander ranks better with the runbooks' prior in front of it.
+DEFAULT_SPECIALISTS = ("metrics", "change", "tracelog", "knowledge")
 
 
 class Runner:

@@ -66,6 +66,19 @@ LLM_TIMEOUT_SECONDS = _float("LLM_TIMEOUT_SECONDS", 90.0)
 
 # USD per million tokens, from console.groq.com/docs/models. Prices move; they are env
 # overridable so a stale table never silently misreports a run's cost.
+
+# Retrieval. Both models are local (fastembed, ONNX). The embedding model's dimension is baked
+# into the knowledge_chunks column type, so changing EMBEDDING_MODEL to one with a different
+# dimension needs a migration, not just an env change.
+# Where the runbooks and the service catalog live, inside the container.
+KNOWLEDGE_ROOT = _str("KNOWLEDGE_ROOT", "/app/knowledge")
+EMBEDDING_MODEL = _str("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+RERANK_MODEL = _str("RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2")
+# How many candidates each arm of the hybrid search returns before fusion.
+RETRIEVAL_CANDIDATES = _int("RETRIEVAL_CANDIDATES", 20)
+# How many survive reranking and reach the agent.
+RETRIEVAL_TOP_K = _int("RETRIEVAL_TOP_K", 5)
+
 # Format: "model=in_per_mtok:out_per_mtok,model=...".
 _DEFAULT_PRICES = "openai/gpt-oss-120b=0.33:0.71,openai/gpt-oss-20b=0.17:0.36"
 

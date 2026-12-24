@@ -18,7 +18,10 @@ from typing import Any
 from langgraph.runtime import Runtime
 from langgraph.types import Send
 
+from firebreak import config
 from firebreak.agents import commander
+from firebreak.agents.knowledge import AGENT as AGENT_KNOWLEDGE
+from firebreak.agents.knowledge import run_knowledge
 from firebreak.agents.models import BudgetExceeded, ModelUnavailable
 from firebreak.agents.specialist import run_specialist
 from firebreak.db import repo
@@ -217,18 +220,32 @@ async def specialist(task: SpecialistTask, runtime: Runtime[RunContext]) -> dict
     context = dict(task["context"])
     context["plan"] = task.get("plan")
 
-    tools = await ctx.registry.for_agent(agent)
-    result = await run_specialist(
-        agent=agent,
-        meter=ctx.meter,
-        model=ctx.specialist_model,
-        model_name=ctx.specialist_model_name,
-        tools=tools,
-        server_of=ctx.registry.server_of,
-        run_id=task["run_id"],
-        context=context,
-        step_id=task["step_id"],
-    )
+    # The knowledge specialist searches the local corpus rather than calling an MCP server, so it
+    # takes a different path through the same contract: same SpecialistResult, same reducer, same
+    # citation guard, no tools.
+    if agent == AGENT_KNOWLEDGE:
+        result = await run_knowledge(
+            meter=ctx.meter,
+            model=ctx.specialist_model,
+            model_name=ctx.specialist_model_name,
+            run_id=task["run_id"],
+            context=context,
+            step_id=task["step_id"],
+            corpus_root=config.KNOWLEDGE_ROOT,
+        )
+    else:
+        tools = await ctx.registry.for_agent(agent)
+        result = await run_specialist(
+            agent=agent,
+            meter=ctx.meter,
+            model=ctx.specialist_model,
+            model_name=ctx.specialist_model_name,
+            tools=tools,
+            server_of=ctx.registry.server_of,
+            run_id=task["run_id"],
+            context=context,
+            step_id=task["step_id"],
+        )
 
     # Persisted and queued as they are produced, not at the end: a run that dies during
     # synthesis has still put its evidence in front of a human.

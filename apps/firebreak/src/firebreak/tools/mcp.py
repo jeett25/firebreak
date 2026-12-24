@@ -33,7 +33,7 @@ AGENT_SERVERS: dict[str, tuple[str, ...]] = {
     "metrics": ("mcp-prometheus",),
     "tracelog": ("mcp-jaeger", "mcp-opensearch"),
     "change": ("mcp-changes",),
-    # knowledge reaches RAG rather than MCP, and arrives in Session 7.
+    # knowledge searches the local corpus (firebreak/rag), so it needs no MCP server at all.
     "knowledge": (),
     "commander": (),
 }
