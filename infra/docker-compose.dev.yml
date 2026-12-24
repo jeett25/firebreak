@@ -33,6 +33,9 @@ services:
       # Mounted too, so a migration written while the stack is up is applied by a restart
       # rather than a rebuild.
       - ../apps/firebreak/migrations:/app/migrations
+      # The retrieval eval and its labelled queries. Dev-only: scoring retrieval is something you
+      # do while building the corpus, not something the service needs in order to run.
+      - ../evals:/app/evals:ro
 
   mongo:
     ports: ['127.0.0.1:27017:27017']

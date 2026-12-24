@@ -745,3 +745,81 @@ rather than a power of two.
 **Interview angle:** *What is the unit a rate limit applies to?* Almost never the unit your code is
 organised around. The bug here was a semaphore scoped to a run when the limit was scoped to an
 account — which is the same mistake as a per-pod connection pool against a shared database.
+
+## 38. Chunking for retrieval, and the header you never see
+**What it does:** turns runbooks and the service catalog into passages a search can rank.
+**How it works:** documents split at headings, because a runbook's sections are already the unit a
+person would quote; a section too short to stand alone merges into its neighbour, forwards if there
+is a next section and backwards if there is not. Each chunk is embedded with a *contextual header*
+prepended -- `runbook / payment / payment runbook > Fix` -- which is indexed but never stored in the
+body.
+**Why this design:** "Turn the flag off. Tier 2, reversible." is true of a dozen runbooks, and its
+embedding sits in the middle of all of them. Prefixed with its service and section it becomes a
+specific claim about a specific thing. Storing the header in the body would then show the agent a
+breadcrumb it did not ask for, so it is embedded and discarded.
+**Where:** `apps/firebreak/src/firebreak/rag/chunk.py`.
+**See it working:** `make rag-ingest` reports 64 chunks from 14 sources; `make rag-search Q="..."`
+prints the citation of each, which is `source#section`.
+**Interview angle:** *Why not fixed-size chunks with overlap?* Because this corpus has structure
+worth respecting. Fixed windows are what you reach for when the documents have no reliable
+boundaries; throwing away boundaries that exist is a strictly worse starting point.
+
+## 39. Two searches, fused by rank
+**What it does:** finds passages by meaning and by exact token, and merges the two.
+**How it works:** Postgres full-text search and pgvector run in parallel; the results are fused with
+Reciprocal Rank Fusion (`1/(60+rank)` per arm), context-weighted, then reranked by a cross-encoder
+that reads query and passage together.
+**Why RRF rather than blending the scores:** the two arms produce numbers that cannot be compared.
+`ts_rank_cd` is a small positive float whose scale depends on document length; cosine similarity on
+this corpus sits in a narrow band around 0.6 for almost everything. Normalising one against the
+other means knowing both distributions. RRF only asks where each arm *placed* a document, so no
+calibration is needed and a badly scaled arm cannot swamp a well-behaved one.
+**Why the weighting happens before the rerank:** a neighbour service's document is down-weighted so
+it changes *which* passages the reranker is asked to read. Applying it afterwards would reorder an
+answer the better judge had already made.
+**Where:** `apps/firebreak/src/firebreak/rag/retrieve.py`, `store.py`, `graph.py`.
+**See it working:** `make rag-eval` scores five configurations; `make rag-search Q="checkout is
+failing but payment looks fine"` returns payment's runbook first.
+**Interview angle:** *What does the lexical arm buy you?* On this corpus, measurably nothing -- see
+explainer 40. It is kept because it costs 3.7 ms beside a 25 ms arm and it is the fallback when the
+embedding model is unavailable. Saying "it buys nothing today" is the honest answer, and it is only
+available because the eval was built before the conclusion.
+
+## 40. Measuring retrieval instead of asserting it
+**What it does:** scores 41 labelled queries and reports recall@5 and MRR per configuration.
+**How it works:** `lexical`, `dense`, `hybrid`, `dense+rerank` and `full` are each scored over the
+same queries, grouped by the kind of question (exact identifier, paraphrase, catalog lookup,
+cross-service reasoning, procedure). Queries are labelled against *documents*, not chunks, so the
+eval survives a change to the chunker -- otherwise it would be measuring the chunker.
+**What it found:** lexical alone scores 0.000 MRR on paraphrase queries, which is the expected
+blindness. More usefully, it found that the design was partly wrong: **hybrid fusion scores worse
+than dense alone** (MRR 0.873 against 0.897), and `dense+rerank` is *identical* to the full pipeline
+on every metric and every group. The lexical arm contributes nothing here.
+**Why this design:** one aggregate number would have hidden both findings. The per-configuration
+table is what makes "is this stage earning its place" answerable, and the control configuration was
+added only because the first results raised the question.
+**Where:** `evals/retrieval/queries.yaml`, `evals/retrieval/score.py`.
+**See it working:** `make rag-eval`, or `make rag-eval ARGS=--show-failures`.
+**Interview angle:** *How do you know your RAG works?* By having measured it before believing it.
+The valuable output here was not the 1.000 recall -- it was discovering that one of the three stages
+the spec called for does nothing on the current corpus.
+
+## 41. An agent that searches, judges, and stops
+**What it does:** the Knowledge specialist: it decides what to search for, reads what came back,
+reformulates once if it missed, and reports what the corpus says -- or honestly that it says
+nothing.
+**How it works:** three model calls at most (query, judge, report) and at most two searches. The
+judge sees a compact digest rather than the full passages, because deciding "is this on topic"
+needs a citation and two lines, and full passages cost four to five times the tokens for a decision
+that does not improve. Citations are checked against what was actually retrieved, the same guard
+the telemetry specialists apply to tool-call ids.
+**Why one reformulation:** an agent allowed to reformulate freely will spend an entire day's rate
+limit discovering that the corpus does not contain something. The discovery is worth one call.
+**Where:** `apps/firebreak/src/firebreak/agents/knowledge.py`, `prompts.py`, `schemas.py`.
+**See it working:** on a checkout incident it returns "checkout has no fault flag of its own" at
+0.95 confidence with a real citation, in 3 calls and $0.0024. On a TLS-certificate incident the
+corpus knows nothing about, it searches twice and returns **zero findings** with the reason.
+**Interview angle:** *What is the dangerous failure mode of RAG in an agent?* Not missing the
+document -- confidently summarising an empty retrieval. The Commander weighs a specialist's summary
+as evidence, so a fluent paragraph assembled from irrelevant passages is worse than silence. That is
+why the report prompt's strongest instruction is about when to return nothing.

@@ -1,0 +1,157 @@
+# Labelled retrieval queries: about 40, written to span the ways an agent actually asks.
+#
+# `relevant` lists *documents*, not chunks. Chunk boundaries move every time the chunker changes,
+# and re-chunking is one of the things this eval exists to let us tune -- section-level labels
+# would measure the chunker rather than the retrieval. A hit counts if its source is in the list.
+#
+# The groups are deliberate. `lexical` queries name an exact identifier that a dense vector blurs;
+# `semantic` queries describe a symptom in words the corpus never uses; `catalog` queries ask for a
+# fact rather than advice; `reasoning` queries name one service when the answer is about another.
+# Reporting per group is the point: a single aggregate number hides which arm is doing the work.
+
+queries:
+  # --- lexical: an exact token, where full-text search should win -----------------------
+  - q: paymentUnreachable
+    group: lexical
+    relevant: [runbooks/payment.md, runbooks/checkout.md, service-catalog.yaml]
+  - q: productCatalogLockContention
+    group: lexical
+    relevant: [runbooks/product-catalog.md, service-catalog.yaml]
+  - q: cartFailure variants
+    group: lexical
+    relevant: [runbooks/cart.md, runbooks/feature-flags.md, service-catalog.yaml]
+  - q: emailMemoryLeak multiplier
+    group: lexical
+    relevant: [runbooks/memory-leak.md, service-catalog.yaml]
+  - q: intlShippingSlowdown
+    group: lexical
+    relevant: [runbooks/shipping.md, service-catalog.yaml]
+  - q: recommendationCacheFailure
+    group: lexical
+    relevant: [runbooks/recommendation.md, service-catalog.yaml]
+  - q: kafkaConsumerDead
+    group: lexical
+    relevant: [runbooks/queue-lag.md, service-catalog.yaml]
+  - q: adManualGc and adHighCpu
+    group: lexical
+    relevant: [runbooks/ad.md, service-catalog.yaml]
+  - q: valkeyMemoryPressure
+    group: lexical
+    relevant: [runbooks/cart.md, runbooks/memory-leak.md, service-catalog.yaml]
+  - q: ServiceHighErrorRate threshold
+    group: lexical
+    relevant: [runbooks/high-error-rate.md, service-catalog.yaml]
+
+  # --- semantic: the symptom in words the documents do not use --------------------------
+  - q: users are seeing errors when they try to buy something
+    group: semantic
+    service: checkout
+    relevant: [runbooks/checkout.md, runbooks/high-error-rate.md]
+  - q: the site got really slow all of a sudden
+    group: semantic
+    relevant: [runbooks/high-latency.md]
+  - q: requests are timing out after about ten seconds
+    group: semantic
+    relevant: [runbooks/high-latency.md, runbooks/feature-flags.md]
+  - q: memory keeps climbing and never comes back down
+    group: semantic
+    relevant: [runbooks/memory-leak.md]
+  - q: orders are not being processed downstream
+    group: semantic
+    relevant: [runbooks/queue-lag.md]
+  - q: only some customers are affected, most are fine
+    group: semantic
+    relevant: [runbooks/high-latency.md, runbooks/shipping.md, runbooks/cart.md]
+  - q: three services started alerting at the same moment
+    group: semantic
+    relevant: [runbooks/product-catalog.md, runbooks/high-error-rate.md]
+  - q: the service was restarted and now looks fine but I do not trust it
+    group: semantic
+    relevant: [runbooks/memory-leak.md]
+  - q: latency is high but nothing is erroring
+    group: semantic
+    relevant: [runbooks/high-latency.md, runbooks/ad.md]
+  - q: how do I know if this alert is a real problem or just noise
+    group: semantic
+    relevant: [runbooks/high-error-rate.md, runbooks/high-latency.md]
+
+  # --- catalog: a fact, not advice -----------------------------------------------------
+  - q: which team owns the cart service
+    group: catalog
+    service: cart
+    relevant: [service-catalog.yaml]
+  - q: what does checkout depend on
+    group: catalog
+    service: checkout
+    relevant: [service-catalog.yaml, runbooks/checkout.md]
+  - q: what is the availability SLO for payment
+    group: catalog
+    service: payment
+    relevant: [service-catalog.yaml]
+  - q: which services have alert rules
+    group: catalog
+    relevant: [service-catalog.yaml]
+  - q: what language is the ad service written in
+    group: catalog
+    service: ad
+    relevant: [service-catalog.yaml]
+  - q: who owns product-catalog and what is its latency target
+    group: catalog
+    service: product-catalog
+    relevant: [service-catalog.yaml]
+  - q: which services read product-catalog
+    group: catalog
+    service: product-catalog
+    relevant: [service-catalog.yaml, runbooks/product-catalog.md]
+  - q: what is cart backed by
+    group: catalog
+    service: cart
+    relevant: [service-catalog.yaml, runbooks/cart.md]
+
+  # --- reasoning: the alert names one service, the answer is another --------------------
+  - q: checkout is failing but payment looks healthy
+    group: reasoning
+    service: checkout
+    relevant: [runbooks/payment.md, runbooks/checkout.md]
+  - q: frontend is alerting, where should I actually look
+    group: reasoning
+    service: frontend
+    relevant: [runbooks/frontend.md, runbooks/high-error-rate.md]
+  - q: is this service broken or is one of its dependencies broken
+    group: reasoning
+    relevant: [runbooks/high-error-rate.md, runbooks/frontend.md, runbooks/checkout.md]
+  - q: recommendation and product-catalog are both slow, which caused which
+    group: reasoning
+    service: recommendation
+    relevant: [runbooks/recommendation.md, runbooks/product-catalog.md]
+  - q: cart is erroring but its flag is off
+    group: reasoning
+    service: cart
+    relevant: [runbooks/cart.md, runbooks/memory-leak.md]
+  - q: a dependency is silent rather than erroring
+    group: reasoning
+    relevant: [runbooks/high-error-rate.md, runbooks/payment.md, runbooks/checkout.md]
+  - q: shipping is slow but the quote service shows nothing
+    group: reasoning
+    service: shipping
+    relevant: [runbooks/shipping.md]
+
+  # --- procedure: what do I actually do ------------------------------------------------
+  - q: is turning off a feature flag safe to do
+    group: procedure
+    relevant: [runbooks/feature-flags.md]
+  - q: should I restart the service to clear this
+    group: procedure
+    relevant: [runbooks/high-error-rate.md, runbooks/memory-leak.md]
+  - q: when should I escalate instead of fixing it myself
+    group: procedure
+    relevant: [runbooks/high-error-rate.md, runbooks/high-latency.md, runbooks/feature-flags.md]
+  - q: how do I check which flags are currently set
+    group: procedure
+    relevant: [runbooks/feature-flags.md]
+  - q: how do I confirm the fix actually worked
+    group: procedure
+    relevant: [runbooks/feature-flags.md, runbooks/product-catalog.md, runbooks/payment.md]
+  - q: what evidence proves a flag caused the incident
+    group: procedure
+    relevant: [runbooks/feature-flags.md]

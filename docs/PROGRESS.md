@@ -106,13 +106,16 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] End-to-end check: inject 3 fault types → correct-looking hypotheses appear in the Sevline UI.
       Verified through the API and the outbox, not by eye: no browser was available.
 
-## Session 7: Remaining specialists + RAG ⬜
-- [ ] TraceLog agent.
-- [ ] Write the runbooks (one per key service plus general ones) and `service-catalog.yaml`.
-- [ ] RAG ingest (chunking with contextual headers, embeddings), hybrid retrieval with RRF,
+## Session 7: Remaining specialists + RAG ✅
+- [x] TraceLog agent. (Shipped early, in Session 6.)
+- [x] Write the runbooks (one per key service plus general ones) and `service-catalog.yaml`.
+      13 runbooks: 8 alerting services plus high error rate, latency, queue lag, memory leak and
+      feature flags.
+- [x] RAG ingest (chunking with contextual headers, embeddings), hybrid retrieval with RRF,
       reranker, dependency-graph expansion, recency boost.
-- [ ] Knowledge agent (agentic retrieval with one reformulation).
-- [ ] A labelled retrieval query set (~40) and a script that prints recall@5 and MRR.
+- [x] Knowledge agent (agentic retrieval with one reformulation).
+- [x] A labelled retrieval query set (~40) and a script that prints recall@5 and MRR.
+      41 queries in five groups; `make rag-eval`.
 
 ## Session 8: HITL + remediation (A2A) ⬜
 - [ ] `remediation` service: A2A server with an Agent Card and skills; Agents SDK agent;
@@ -270,6 +273,25 @@ _(anything found but not fixed, with the session it belongs to)_
   and `start_time_max`; getting a parameter name wrong returns `200` with an empty body rather than
   an error, which reads exactly like "no spans were exported". `mcp/jaeger` has this right. Any
   hand-written probe should go through that client instead of curl.
+
+- **Session 9:** the lexical arm of hybrid retrieval measurably adds nothing on today's corpus:
+  `dense+rerank` and the full pipeline score identically (recall@5 1.000, MRR 0.915), and fusion
+  alone is *worse* than dense alone. It is kept because it is free in wall-clock terms and is the
+  fallback when the embedding model is down. Re-measure once postmortems join the corpus, where
+  exact error strings and incident keys are the kind of token a vector blurs.
+- **Session 9:** the recency boost is implemented and has nothing to act on. It only applies to
+  `doc_type: postmortem`, and the corpus is runbooks and the catalog until postmortems sync.
+- **Session 9 or 10:** the reranker dominates retrieval latency -- about 700 ms of an 820 ms
+  pipeline, against 3.7 ms lexical and 25 ms dense. Fine beside a multi-second model call, but it is
+  the thing to cut first if retrieval ever needs to be fast.
+- **Session 11:** the reranker is weak on negation. The query "checkout is returning 500s" ranks
+  `queue-lag.md#Why it does not fail user requests` first, because the passage is lexically about
+  failing user requests while actually saying the opposite. Known cross-encoder behaviour; worth a
+  test rather than a fix.
+- **Session 8:** `AGENT_MAX_TOOL_CALLS` and the 8,000 TPM ceiling interact badly now that four
+  specialists run. The knowledge report prompt had to be trimmed from a 6,000-character context to
+  3,000, and its judge step from full passages to a digest, to stop it hitting the ceiling behind
+  the other three. Any fifth specialist needs the same arithmetic done for it.
 
 ## Session Log
 _(newest at the bottom; format below)_
@@ -578,3 +600,95 @@ _(newest at the bottom; format below)_
     `attach_incident` fix). Harmless, but they will not drain.
 - **Next:** Session 7 (remaining specialists + RAG). The TraceLog agent already exists from this
   session, so Session 7 is mostly the runbooks, `service-catalog.yaml`, and the RAG path.
+
+### Session 7: Remaining specialists + RAG, 2026-12-24
+- **Built:** the knowledge half of the system -- a corpus, a retrieval pipeline, an agent that uses
+  it, and an eval that says whether any of it works.
+  - **Corpus.** `knowledge/service-catalog.yaml` (13 services) and 13 runbooks. The facts in them
+    are derived, not remembered: `depends_on` comes from the demo's own `*_ADDR` wiring in
+    `compose.yaml`, thresholds from `infra/prometheus/rules/services.yml`, and the fault list from
+    `demo.flagd.json`. They are written around what actually distinguishes each service -- "checkout
+    has no fault flag of its own", "payment stays silent when it is unreachable" -- because that is
+    the knowledge worth retrieving rather than re-deriving.
+  - **Storage.** `knowledge_chunks` carries the same text three ways: `body` for the agent, a
+    generated `tsvector` for exact tokens, and `vector(384)` for meaning, with a GIN index and an
+    HNSW cosine index.
+  - **Chunking.** Split at headings; short sections merge into a neighbour; each chunk is embedded
+    with a contextual header (`runbook / payment / payment runbook > Fix`) that is indexed and never
+    stored. See explainer 38.
+  - **Retrieval.** Lexical and dense in parallel, fused with RRF, context-weighted by dependency
+    graph and postmortem recency, then reranked by a cross-encoder. See explainer 39.
+  - **Knowledge agent.** Query, judge, report -- three model calls, at most two searches, one
+    reformulation. Citations are checked against what was actually retrieved. See explainer 41.
+  - **Eval.** 41 labelled queries in five groups, scored across five configurations. See explainer 40.
+- **Files touched:** new `knowledge/` (14 files), new `apps/firebreak/src/firebreak/rag/`
+  (chunk, embed, store, ingest, retrieve, graph, `__main__`), new `agents/knowledge.py`, new
+  `evals/retrieval/`, plus `db/models.py`, `migrations/`, `agents/{prompts,schemas}.py`,
+  `graph/{nodes,runner}.py`, `api/health.py`, `main.py`, `config.py`, `tools/mcp.py`,
+  `Dockerfile`, `pyproject.toml`, `infra/docker-compose{,.dev}.yml`, `Makefile`.
+- **Pinned this session:** fastembed 0.10.0, pgvector 0.4.2, pyyaml 6.0.3. Models:
+  `BAAI/bge-small-en-v1.5` (384-dim) and `Xenova/ms-marco-MiniLM-L-6-v2`, both ONNX, baked into the
+  image, no torch.
+- **How to run it:**
+  ```
+  make up
+  curl -s localhost:8000/health | python3 -m json.tool   # corpus: 64 chunks, 64 embedded
+  make rag-search Q="checkout is failing but payment looks fine" S=checkout
+  make rag-eval                                          # recall@5 and MRR per configuration
+  make rag-ingest                                        # after editing a runbook
+  ```
+- **Retrieval eval result** (41 queries, k=5; per-group columns are MRR):
+
+  | config | recall@5 | MRR | catalog | lexical | procedure | reasoning | semantic |
+  |---|---|---|---|---|---|---|---|
+  | lexical | 0.512 | 0.488 | 0.688 | 0.850 | 0.167 | 0.714 | **0.000** |
+  | dense | 0.976 | 0.897 | 1.000 | 1.000 | 0.694 | 0.929 | 0.811 |
+  | hybrid | 0.976 | 0.873 | 1.000 | 0.950 | 0.694 | 0.857 | 0.811 |
+  | dense+rerank | **1.000** | **0.915** | 1.000 | 0.950 | 0.917 | 1.000 | 0.753 |
+  | full | **1.000** | **0.915** | 1.000 | 0.950 | 0.917 | 1.000 | 0.753 |
+
+  Two findings worth stating plainly, both against the spec's assumptions. **Hybrid fusion scores
+  worse than dense alone** on MRR, and **`dense+rerank` is identical to the full pipeline** on every
+  metric and every group -- so the lexical arm contributes nothing here. It stays, for reasons in
+  the decision log, but as a hedge rather than a contributor. The reranker does earn its place:
+  `procedure` goes 0.694 -> 0.917 and `reasoning` 0.857 -> 1.000, though `semantic` drops
+  0.811 -> 0.753.
+- **Knowledge agent, live:** on a checkout incident it returned four findings in 3 calls / 11.7 s /
+  $0.0024, the strongest being "checkout has no fault flag of its own; errors stem from
+  dependencies" at 0.95 confidence, citing `runbooks/checkout.md`. On a TLS-certificate incident the
+  corpus knows nothing about, it searched twice and returned **zero findings** with the reason --
+  which is the behaviour that matters, since a fluent summary of an empty retrieval would be weighed
+  as evidence by the Commander.
+- **Also verified:** migration up/down/up with `change_log` intact; corpus ingest idempotent (pass 2
+  writes nothing) and able to recover vectors after an embedding failure; models load offline;
+  dependency expansion resolves both directions; RRF ranks a both-arms hit above a single-arm rank-1
+  hit; recency half-life 90 days; `/health` reports the corpus; all new schemas strict-safe; full
+  Python and ESLint lint clean.
+- **Bugs found and fixed while building** (all by running it, not by reading it):
+  - **Alembic autogenerate proposed dropping `change_log`**, mcp-changes's table in the shared
+    database -- the change history the Change specialist reads. `include_object` now excludes
+    foreign tables *and their indexes*.
+  - **The corpus could never recover its vectors.** Both layers of the idempotency check compared
+    content hashes alone, so rows written by the no-model fallback were "current" forever. A
+    degradation path that cannot recover is worse than none.
+  - **`<=>` has no implicit cast.** A Python list adapts to `double precision[]`, which Postgres
+    coerces on assignment into a vector column -- so writing worked and querying failed. Fixed with
+    an explicit `::vector`.
+  - **The recency boost was dead code**: `Hit` had no `doc_date`, so the branch read a missing
+    attribute through `getattr` and always returned 1.0.
+  - **Chunk labels misdescribed their bodies.** A forward-merged chunk was labelled with only the
+    first heading, so payment's "Fix" content sat in a chunk labelled "Confirm" -- and that label is
+    embedded, so it was a wrong contextual header, not a cosmetic one. Trailing short sections were
+    also emitted as their own tiny chunks instead of merging backwards.
+  - Two signature guesses of mine (`call_structured`, `ReportedFinding.evidence`) were simply wrong
+    and cost a live run; the specialist-failure containment from Session 6 caught both.
+- **Left half-done / not verified:**
+  - **Still no browser**, so the panel has not been seen rendering the knowledge specialist's step
+    or findings. The event shapes match what the other specialists emit, which is as far as this can
+    be checked without one.
+  - The recency boost has nothing to act on until postmortems sync (Session 9).
+  - `infra/.env` still carries `SPECIALIST_MODEL=openai/gpt-oss-120b` from Session 6. Quota reset
+    today, so it can go back to `gpt-oss-20b` whenever.
+- **Next:** Session 8 (HITL + remediation over A2A). It is the first session where an agent's
+  proposal can actually change the target system, so the approval path and the action catalog's
+  policy check are the whole of it.

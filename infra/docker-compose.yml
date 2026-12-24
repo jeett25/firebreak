@@ -276,6 +276,20 @@ services:
       MCP_OPENSEARCH_URL: http://mcp-opensearch:9003/mcp
       MCP_CHANGES_URL: http://mcp-changes:9004/mcp
       MCP_SEVLINE_URL: http://mcp-sevline:9005/mcp
+      # Retrieval. The models are baked into the image; only the corpus is mounted, so editing a
+      # runbook and restarting re-ingests it without a rebuild.
+      KNOWLEDGE_ROOT: /app/knowledge
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+      RERANK_MODEL: ${RERANK_MODEL:-Xenova/ms-marco-MiniLM-L-6-v2}
+      RETRIEVAL_TOP_K: ${RETRIEVAL_TOP_K:-5}
+      FASTEMBED_CACHE_PATH: /opt/models
+      HF_HOME: /opt/models
+      # Offline: the models are present, so no retrieval should ever reach HuggingFace. If one
+      # tries, it fails fast and loudly here rather than hanging mid-incident.
+      HF_HUB_OFFLINE: '1'
+    volumes:
+      # Read-only: the agents retrieve from the corpus and must never be able to edit it.
+      - ../knowledge:/app/knowledge:ro
     healthcheck:
       test:
         - CMD

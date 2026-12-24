@@ -6,7 +6,8 @@ FLAGS := infra/otel-demo/run/flagd/demo.flagd.json
 NET = $(shell $(COMPOSE) config --format json | python3 -c \
         "import json,sys; print(json.load(sys.stdin)['networks']['default']['name'])")
 
-.PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay
+.PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay \
+	rag-ingest rag-eval rag-search
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -52,6 +53,19 @@ runs: ## List Firebreak's recent runs
 
 migrate: ## Run Alembic against the running stack (the container does this at boot too)
 	$(COMPOSE) exec firebreak alembic upgrade head
+
+rag-ingest: ## Re-read knowledge/ into the chunks table (the container does this at boot too)
+	$(COMPOSE) exec firebreak python -m firebreak.rag ingest
+
+rag-eval: ## Score retrieval against the labelled query set (recall@5 and MRR)
+	# `run`, not `exec`: the eval set is mounted by the dev overlay, and the stack is usually
+	# started without it. A throwaway container brings its own mount and shares the network.
+	$(DEV) run --rm --no-deps --entrypoint "" firebreak \
+		python /app/evals/retrieval/score.py $(ARGS)
+
+rag-search: ## Search the corpus by hand: make rag-search Q="checkout is failing" S=checkout
+	@test -n "$(Q)" || (echo 'set Q="your query"' && exit 1)
+	$(COMPOSE) exec firebreak python -m firebreak.rag search "$(Q)" "$(S)"
 
 # Fail loudly so nobody mistakes a placeholder for a working target.
 replay:
