@@ -23,18 +23,32 @@ if alembic_config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-# Owned by langgraph-checkpoint-postgres, created by AsyncPostgresSaver.setup().
+# Tables in this database that Alembic must not touch. Autogenerate works by diffing the models
+# against the live schema, so anything present in the database and absent from the models looks
+# like something to drop -- and some of those tables belong to other services.
+#
+# Owned by langgraph-checkpoint-postgres, created by AsyncPostgresSaver.setup():
 CHECKPOINTER_TABLES = {
     "checkpoints",
     "checkpoint_blobs",
     "checkpoint_writes",
     "checkpoint_migrations",
 }
+# Owned by mcp-changes, which shares the database and migrates its own table. Autogenerate
+# proposed dropping this one; it holds the change history the Change specialist reads, so the
+# drop would have removed the evidence for an entire category of investigation.
+FOREIGN_TABLES = {"change_log"}
+
+NOT_OURS = CHECKPOINTER_TABLES | FOREIGN_TABLES
 
 
 def include_object(obj, name, type_, reflected, compare_to):  # noqa: ANN001, ARG001
-    if type_ == "table" and name in CHECKPOINTER_TABLES:
+    # Indexes are filtered by their table, not their own name: dropping a foreign table's index
+    # is as damaging as dropping the table, and autogenerate proposes both.
+    if type_ == "table" and name in NOT_OURS:
         return False
+    if type_ == "index" and getattr(obj, "table", None) is not None:
+        return obj.table.name not in NOT_OURS
     return True
 
 

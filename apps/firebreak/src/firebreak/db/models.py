@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     DateTime,
@@ -225,5 +226,73 @@ class Outbox(Base):
             "ix_outbox_due",
             "next_attempt_at",
             postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+
+# 384 dimensions because the embedding model is BAAI/bge-small-en-v1.5. Changing the model means
+# changing this number, which means a migration -- the dimension is part of the column type.
+EMBEDDING_DIM = 384
+
+
+class KnowledgeChunk(Base):
+    """One retrievable passage: a runbook section, or one service's entry in the catalog.
+
+    The same text is stored three ways on purpose. `body` is what an agent is shown. `fts` is a
+    generated tsvector for lexical search, which is what finds an exact identifier like
+    `paymentUnreachable` that a dense vector blurs away. `embedding` is for meaning, which is what
+    finds "checkout is throwing 500s" in a document that only ever says "error ratio". Hybrid
+    retrieval exists because each of the two fails at what the other is good at.
+    """
+
+    __tablename__ = "knowledge_chunks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # Where it came from, relative to knowledge/ -- e.g. "runbooks/payment.md".
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    doc_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    # "general" for documents that are not about one service. Not a foreign key: the catalog is
+    # the authority on which services exist, and it is itself part of the corpus.
+    service: Mapped[str] = mapped_column(
+        String(64), nullable=False, server_default=text("'general'")
+    )
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    # "payment runbook > Fix" -- the heading path, which is also what the contextual header says.
+    section: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    # What the agent reads. The embedded text is this prefixed by the contextual header, which is
+    # not stored: it is reproducible from the columns above and would only be shown as noise.
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    # Of header + body. Re-ingesting an unchanged file is then a no-op rather than a re-embed.
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Postmortems get a recency boost; runbooks are not boosted, so for them this is the file's
+    # `updated` date and nothing reads it.
+    doc_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Nullable so ingest can write a chunk and embed it afterwards: a failed embedding then
+    # leaves a row that lexical search can still find, rather than no row at all.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    token_estimate: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+    __table_args__ = (
+        UniqueConstraint("source", "section"),
+        # English stemming, so "failing" in a query matches "failed" in a runbook. The column is
+        # generated rather than maintained by the ingest: Postgres cannot then disagree with the
+        # body it was built from.
+        Index(
+            "ix_knowledge_chunks_fts",
+            text("to_tsvector('english', title || ' ' || section || ' ' || body)"),
+            postgresql_using="gin",
+        ),
+        Index("ix_knowledge_chunks_service", "service"),
+        # HNSW rather than IVFFlat: IVFFlat needs to be built against existing rows to pick its
+        # lists, which a migration on an empty table cannot do. `vector_cosine_ops` matches the
+        # model, whose output is L2-normalised.
+        Index(
+            "ix_knowledge_chunks_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
     )

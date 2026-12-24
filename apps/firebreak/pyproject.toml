@@ -21,6 +21,13 @@ dependencies = [
     "langchain-core==1.9.6",
     "langchain-groq==1.2.1",
     "langchain-mcp-adapters==0.3.2",
+    # Retrieval. fastembed is ONNX, so embeddings and reranking cost about 150 MB of model
+    # files and no torch -- which is what makes them affordable on the 8 GB lab machine.
+    # pgvector is here for its psycopg adapter as much as its SQLAlchemy type: without it a
+    # vector has to be passed to a query as a hand-built string.
+    "fastembed==0.10.0",
+    "pgvector==0.4.2",
+    "pyyaml==6.0.3",
     # Tracing. The GenAI conventions live in the instrumentation package, but Firebreak
     # writes its own spans, so only the SDK and the OTLP exporter are needed.
     "opentelemetry-sdk==1.44.0",
