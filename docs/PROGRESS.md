@@ -117,14 +117,14 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] A labelled retrieval query set (~40) and a script that prints recall@5 and MRR.
       41 queries in five groups; `make rag-eval`.
 
-## Session 8: HITL + remediation (A2A) ⬜
-- [ ] `remediation` service: A2A server with an Agent Card and skills; Agents SDK agent;
+## Session 8: HITL + remediation (A2A) ✅
+- [x] `remediation` service: A2A server with an Agent Card and skills; Agents SDK agent;
       deterministic action tools; `policy.yaml`; independent approval check against Sevline;
       dry run / execute / verify / undo.
-- [ ] Firebreak: ActionProposal → dry run over A2A → ActionRequest in Sevline → `interrupt()`.
-- [ ] `/webhooks/sevline`: HMAC check, dedupe, `Command(resume=...)`. Rejection → re-plan or escalate.
-- [ ] Tier 1 auto path with notification. Verification loop. Undo on failed verification.
-- [ ] Escalation path when the budget runs out or confidence is low.
+- [x] Firebreak: ActionProposal → dry run over A2A → ActionRequest in Sevline → `interrupt()`.
+- [x] `/webhooks/sevline`: HMAC check, dedupe, `Command(resume=...)`. Rejection → re-plan or escalate.
+- [x] Tier 1 auto path with notification. Verification loop. Undo on failed verification.
+- [x] Escalation path when the budget runs out or confidence is low.
 
 ## Session 9: Postmortem + full loop ⬜
 - [ ] Postmortem agent → `postmortemDraft` in Sevline; accept flow in the UI.
@@ -174,14 +174,14 @@ _(anything found but not fixed, with the session it belongs to)_
 - **Session 6:** the SSE fan-out is an in-process `EventEmitter`, so a second API replica would
   leave watchers missing events until they reconnect. Needs a Mongo change stream or Redis pub/sub
   before Sevline runs more than one instance.
-- **Session 8:** `POST /webhooks/sevline` on Firebreak is a stub: it verifies the HMAC, checks the
-  timestamp window and dedupes in memory, then only logs. Its dedupe set must move to Redis, and
-  the handler must call `Command(resume=...)`.
-- **Session 8:** nothing expires an ActionRequest yet. `expired` is in the state machine but no
-  job moves a stale `proposed` action into it.
-- **Session 8:** the Verdict card states a proposed action but cannot act on it. Approve/reject,
-  the Tier 2 confirmation and the 409 conflict path all arrive with the approval flow; until then
-  the card says "Firebreak proposed this and stopped" rather than offering a button that lies.
+- ~~**Session 8:** `POST /webhooks/sevline` on Firebreak is a stub.~~ Done: four ordered checks
+  (HMAC, timestamp window, Redis `SET NX` dedupe with a 24h TTL, and reading the ActionRequest back
+  from Sevline to confirm the claimed decision), then `Command(resume=...)`.
+- ~~**Session 8:** nothing expires an ActionRequest yet.~~ Done: `ApprovalSweeper` expires the
+  Sevline action first, then resumes the run with `decision: expired`, which escalates.
+- ~~**Session 8:** the Verdict card states a proposed action but cannot act on it.~~ Done: it now
+  reports where the action actually got to (awaiting, rejected, expired, executed, verified, undone)
+  and links to the approval card, which is where the decision belongs.
 - **UI, any session:** agent prose written before 2026-12-24 contains bare times (`21:42 UTC`,
   `21:49:01Z`) that `RichText` cannot convert, because a time with no date cannot be placed on a
   day. The specialist prompt now requires full ISO instants, so this fades as runs are replaced.
@@ -229,9 +229,12 @@ _(anything found but not fixed, with the session it belongs to)_
 - **Session 7:** `mcp-changes` opens a new Postgres connection per tool call (0.12-0.18s idle, 1-5s
   loaded). Firebreak now has its own pool (`db/pool.py`) but the two are separate processes, so
   sharing one is not as simple as the earlier note assumed; `mcp-changes` needs its own pool.
-- **Session 8:** the remediation service should write its own `change_log` row rather than being
-  discovered as an anonymous flagd edit. Also, a flag changed while `mcp-changes` is down is dated
-  at reconciliation time and any intermediate value is lost.
+- ~~**Session 8:** the remediation service should write its own `change_log` row rather than being
+  discovered as an anonymous flagd edit.~~ Done: `changelog.py` writes `source='remediation'` with
+  the action, incident and run ids in `detail`. Best-effort and never raising, because by then the
+  effect has already landed and failing the action over a log row would be worse. Still open: a flag
+  changed while `mcp-changes` is down is dated at reconciliation time and any intermediate value is
+  lost -- that is the watcher's gap, not remediation's.
 - **Environment, not code:** with the lab plus four parallel builds, host load hit 25 and OpenSearch
   spent ~50 minutes not answering at all (400 MB heap in a 1 GiB container, host swap full; its log
   shows `[gc] overhead, spent [17.2s] collecting in the last [21.9s]` and a cluster-state update
@@ -268,10 +271,27 @@ _(anything found but not fixed, with the session it belongs to)_
   consequences worth keeping in mind: a morning of noisy warm-up alerts can spend the day's quota
   before a real incident arrives, and runs that die on quota escalate rather than fail, which is
   right but looks like a bug until you read the escalation.
-- **Session 8:** a finished run leaves the incident's `aiStatus` at `investigating` forever. Sevline
-  only moves it to `awaiting_approval` when an ActionRequest is created (`actionService.js:69`), and
-  Firebreak does not create one until Session 8. The panel therefore narrates "agents are
-  investigating" under a completed proposal. Session 8 closes this; until then it is cosmetic.
+- ~~**Session 8:** a finished run leaves the incident's `aiStatus` at `investigating` forever.~~
+  Partly done: a run that proposes an action now creates a real ActionRequest, so Sevline moves
+  `aiStatus` to `awaiting_approval` and onwards through the decision. **Still open** for a run that
+  proposes nothing: an escalated run leaves `aiStatus` at `investigating`, because nothing but an
+  ActionRequest moves it. Sevline needs a way for Firebreak to report "this run ended without an
+  action" -- the panel's own `settled` workaround covers the display but not the record.
+- **Session 8/9:** the full approval loop has not been run against the real lab. Every A2A path
+  and both `/health` endpoints are verified, and the graph compiles with all 15 nodes, but
+  alert -> run -> card -> approve -> execute -> verify has only been exercised piecewise. It
+  needs the lab, and the lab needs a machine that is not already at load 11.
+- **Session 9 or 11:** Firebreak's Postgres pool can time out at startup on a loaded host
+  (`PoolTimeout: pool initialization incomplete after 30 sec`), and the process then comes up
+  **degraded with the approval sweeper off** -- so nothing expires a stale proposal until
+  somebody restarts it. `/health` reports it honestly, but a dependency that fails only at boot
+  and silently disables a background job should either retry the pool or retry the sweeper
+  start. Seen once, cleared by `docker compose restart firebreak` on a calm host.
+- **Environment, Session 8:** `make lab` after `make up` rebuilds and recreates the app
+  services as well, so the MCP servers and Firebreak go through their healthchecks again on an
+  already-saturated host and sit `starting` for 20+ minutes. Bring the lab up *first*, or
+  accept the wait. A `lab-only` target that starts the demo profile without touching the app
+  services would fix it.
 - **Session 10:** the false warm-up alerts are worse than the earlier note suggested now that
   something acts on them. Each one opens a real run and spends real quota, and with three of them
   firing at once the useful run queues behind them. `MAX_CONCURRENT_RUNS=1` keeps them from starving
@@ -767,3 +787,76 @@ extension is not connected.
 commander model had 7 requests left on the day's quota against ~15-21 needed for a run, and a
 half-finished run would have proved nothing. The shaper and the renderer were each verified
 directly instead. Old prose keeps its bare `21:42 UTC` times by design.
+
+### Session 8: HITL + remediation (A2A), 2026-12-24
+- Done: the whole human-in-the-loop path, end to end.
+  - **`remediation/`**: a new service, the only process allowed to change the target system.
+    A2A server on 8100 (agent card at `/.well-known/agent-card.json`, four skills:
+    `dry_run_action`, `execute_action`, `verify_action`, `undo_action`), `policy.yaml` as the
+    action catalog, two write paths (the flagd file read-write, the Docker socket), an
+    independent approval check against Sevline with its **own** service token, its own
+    `change_log` row, a PromQL verification loop, and an undo it performs itself on failure.
+    The gate is ordered and stops at the first failure: policy, rate, approval, precondition,
+    effect, change log. The narrator is an Agents SDK agent with `tools=[]` that runs *after*
+    the work and writes only to `explanation`.
+  - **Firebreak**: an A2A client (`remediation/client.py`), five new graph nodes
+    (`dry_run`, `request_approval`, `await_decision`, `execute`, `verify`) plus `replan` and
+    `rejected`, a real `interrupt()` with `Command(resume=...)`, and a `replan -> decide`
+    cycle bounded at one.
+  - **The webhook** now does what it always claimed: HMAC, timestamp window, Redis `SET NX`
+    dedupe, and reading the ActionRequest back from Sevline to confirm the claimed decision,
+    then `Command(resume=...)`. The dedupe claim is released on the 503 path so a retry is not
+    swallowed.
+  - **Expiry**: `ApprovalSweeper` expires the Sevline action first, then resumes with
+    `decision: expired`, which escalates. `expired` added to `RESULT_STATUSES`, with a new
+    `action_expired` timeline event that deliberately has no actor.
+  - **UI**: the approval card now refreshes live on an action timeline event instead of only
+    on its 20-second poll, and the Verdict card reports where the action actually got to and
+    links to the approval card rather than offering a second Approve button.
+- Pinned: `a2a-sdk==1.4.1` (A2A **protocol 1.0**), `openai-agents==0.30.0`. Both verified
+  against the installed source, not from memory -- 1.0 moved a long way from the 0.3 era:
+  `AgentCard` is a protobuf message, there is no top-level `url` (addresses live in
+  `supported_interfaces`), `examples` moved to `AgentSkill`, and `A2AStarletteApplication` is
+  gone in favour of `create_agent_card_routes` + `create_jsonrpc_routes` +
+  `add_a2a_routes_to_fastapi`.
+- Files: new `remediation/` (18 files incl. `policy.yaml`, `Dockerfile`, `README.md`,
+  `scripts/call.py`); new `apps/firebreak/src/firebreak/{approvals.py,remediation/,graph/approval.py}`
+  and migration `c3a9f1b27e40`; changed `firebreak/{config,sevline,main}.py`,
+  `api/{webhooks,deps,health,stream}.py`, `graph/{graph,nodes,runner,state}.py`,
+  `db/{models,repo}.py`, `agents/{commander,prompts}.py`; `packages/shared/src/action.js`,
+  `apps/sevline-api/src/{models/TimelineEvent.js,services/actionService.js}`,
+  five files under `apps/sevline-web/src`; `infra/{docker-compose.yml,docker-compose.dev.yml,.env.example,show_actions.py}`,
+  `Makefile`.
+- How to run / see it:
+  - `make up`, then `curl localhost:8100/health | python3 -m json.tool` -- it reports what it
+    can currently *do*: flag file writable, Docker reachable, Prometheus, Sevline, the token,
+    and which actions its policy has enabled.
+  - `make card` for the agent card; `make a2a SKILL=dry_run_action ACTION='{...}'` to drive one
+    skill by hand with the same client the graph uses; `make actions I=INC-14` for the record.
+  - Firebreak's own `/health` resolves the card and reports `remediation.skills`, so a
+    mismatch between what Firebreak expects and what the service offers shows up at boot.
+  - **Remediation needs its own token**: `make token ARGS="--name remediation"` into
+    `REMEDIATION_SERVICE_TOKEN`. Without it the service starts and refuses every
+    `execute_action`, and says so under `degraded`.
+- Verified live, against the real service: every A2A path, driven with the SDK client against
+  a fake Sevline, a fake Prometheus and a copy of the flag file (a fast policy so verification
+  ran in seconds). All nine passed: dry run reports the real tier, blast radius, undo plan and
+  the exact PromQL, and spots a no-op; execute **refuses** when Sevline says `proposed`, when
+  the idempotency key does not match, and when the params were substituted (`emitRawPii` for
+  `paymentFailure`) -- nothing written in any of the three; execute's happy path writes the
+  flag and reports exactly `["executing", "executed"]`; verify streams consecutive healthy
+  samples and reports `verified`; a failed verification undoes the change and reports
+  `["verification_failed", "undone"]`; an absent series reports `unknown` and does **not** undo.
+  On the real stack: both `/health` endpoints clean with nothing degraded, the agent card
+  resolved by Firebreak over A2A, migration `c3a9f1b27e40` applied, and the client builds.
+- Left half-done: **the full-stack run has not been exercised end to end on this machine.**
+  Everything above is verified, but a real alert -> real run -> approval card -> approve ->
+  execute -> verify loop needs the OTel Demo, and `make lab` saturated the 8 GB Mac again
+  (load average 11.5, services stuck `starting` for 20+ minutes, OpenSearch going unhealthy --
+  the cost already recorded under Open issues). The code paths it would cover are each verified
+  individually; what is unverified is only their composition under a real run. The app stack
+  itself finished healthy with nothing degraded on either service, and the restart that got it
+  there turned up a real bug, now recorded above: a Postgres pool timeout at boot leaves the
+  approval sweeper off.
+- Next: Session 9 (postmortem + full loop). Do the full-stack approval run at the top of it,
+  when the lab is up for the postmortem work anyway.

@@ -1,0 +1,130 @@
+# What the remediation service will actually do, independently of what it is asked.
+#
+# This file is the second half of a deliberate duplication. Firebreak's own
+# `agents/catalog.py` tells the Commander what it may *propose*; this tells the executor what
+# it may *run*. They are kept separate because the whole safety argument rests on the second
+# never trusting the first: a tier claimed in a request is ignored, the tier below is used,
+# and an action whose `enabled` is false here cannot be run however it was approved.
+#
+# Anything not named under `actions` is refused. There is no default-allow.
+
+version: 1
+
+defaults:
+  # Tier above which a human approval is required. The request's own claimed tier is not
+  # consulted: the tier under `actions` is.
+  auto_approve_up_to_tier: 1
+  # A looping agent that proposes the same fix forty times is stopped by arithmetic, not by
+  # anybody noticing. Counted in this process, across all incidents.
+  max_executions_per_hour: 10
+  verification:
+    # How long to wait after the effect before the first sample. The alerting rules are rate
+    # windows of two minutes, so a healthy instant measured immediately after the fix is
+    # still mostly made of the broken minutes before it.
+    settle_seconds: 90
+    # The whole watch. Past this, verification has failed whatever the last sample said.
+    window_seconds: 300
+    sample_interval_seconds: 20
+    # Consecutive healthy samples needed. Consecutive, not cumulative: a service that
+    # flickers under threshold once has not recovered.
+    required_healthy_samples: 3
+
+actions:
+  disable_flag:
+    enabled: true
+    tier: 2
+    # A flag may be turned off if it exists and has an `off` variant. Nothing in this lab is
+    # made worse by being switched off, so the guard is on existence rather than a list that
+    # would have to be maintained against the demo's 22 flags.
+    deny_flags: []
+    verify:
+      signal: error_ratio
+      threshold: 0.05
+    undo: restore_previous_variant
+
+  enable_flag:
+    # Refused in this environment, and the refusal is the point: every flag in the OTel Demo
+    # is a fault injector, so "turn it on" is how a fault is caused, not how one is fixed.
+    # The executor exists and works -- in a system whose flags are features, this is set true
+    # and the same code path runs. Here, a Commander that proposes it gets a reasoned refusal
+    # at dry run, before a responder is asked to approve anything.
+    enabled: false
+    tier: 2
+    disabled_reason: >-
+      Every flag in this lab is a fault injector, so enabling one cannot be a fix. If the
+      incident was caused by a flag, the action is disable_flag.
+    verify:
+      signal: error_ratio
+      threshold: 0.05
+    undo: restore_previous_variant
+
+  restart_service:
+    enabled: true
+    # Tier 1 for the allow-list below, tier 2 for anything else. A restart of a stateless
+    # container drops in-flight requests and nothing more; a restart of the cart's valkey
+    # drops the carts.
+    tier: 1
+    tier_for_others: 2
+    stateless_services:
+      - ad
+      - cart
+      - checkout
+      - currency
+      - email
+      - fraud-detection
+      - frontend
+      - image-provider
+      - payment
+      - product-catalog
+      - quote
+      - recommendation
+      - shipping
+    # Never, at any tier. Restarting the telemetry stack mid-incident destroys the evidence
+    # the investigation is standing on, and restarting flagd re-reads the fault file.
+    deny_services:
+      - otel-collector
+      - prometheus
+      - jaeger
+      - opensearch
+      - alertmanager
+      - flagd
+      - astronomy-db
+      - valkey-cart
+      - firebreak
+      - remediation
+      - sevline-api
+      - sevline-web
+      - postgres
+      - mongo
+      - redis
+      - caddy
+    verify:
+      signal: error_ratio
+      threshold: 0.05
+    undo: none
+
+  scale_service:
+    # Refused here for a structural reason, not a policy preference: the demo's services bind
+    # fixed container names and ports, so a second replica of `cart` cannot start. Recorded
+    # rather than deleted, because the catalog is the spec's and the refusal is the honest
+    # answer for this target.
+    enabled: false
+    tier: 1
+    disabled_reason: >-
+      The OpenTelemetry Demo's services use fixed container names and host ports, so they
+      cannot run more than one replica. Scaling is not available on this target.
+    verify:
+      signal: latency_p95
+      threshold: 5000
+    undo: restore_previous_replicas
+
+  rollback_deploy:
+    enabled: false
+    tier: 2
+    disabled_reason: >-
+      Images in this lab are pinned to one tag by the compose file and there is no deployment
+      history to roll back to. Rolling back is not available on this target.
+    verify:
+      signal: error_ratio
+      threshold: 0.05
+    undo: roll_forward

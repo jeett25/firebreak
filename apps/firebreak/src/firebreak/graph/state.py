@@ -36,6 +36,18 @@ class IncidentState(TypedDict, total=False):
     hypotheses: list[dict[str, Any]]
     headline: str
     proposed_action: dict[str, Any] | None
+    # What remediation said about the proposal before a human was asked. On the approval card.
+    dry_run: dict[str, Any] | None
+    # The Sevline ActionRequest the run is paused on, and what came back when it was answered.
+    action_request_id: str
+    decision: dict[str, Any] | None
+    execution: dict[str, Any] | None
+    verification: dict[str, Any] | None
+    # Actions a responder has already rejected, with their reasons. Fed back to the Commander
+    # so a re-plan cannot propose the same fix again, which is the one thing a responder who
+    # has just typed a reason would find insulting.
+    rejected_actions: list[dict[str, Any]]
+    replans: int
     escalation: dict[str, Any] | None
     status: str
     error: str
@@ -61,9 +73,14 @@ class RunContext:
     commander_model_name: str
     specialist_model_name: str
     registry: Any
-    # Only for attaching a missing incident in `open_run`. The agents never see it: they have
-    # no Sevline write path at all (see firebreak/sevline.py).
+    # Only for attaching a missing incident in `open_run` and for creating the ActionRequest
+    # a human is asked to approve. The agents never see it: they have no Sevline write path at
+    # all (see firebreak/sevline.py), and the one synchronous write the graph makes is
+    # explained in the route table there.
     sevline: Any = None
+    # The A2A client for the remediation service. None means Firebreak can investigate and
+    # propose but never execute, and the nodes say so rather than failing.
+    remediation: Any = None
     # Which specialists this run may use at all. The Commander chooses from this list;
     # anything it names outside it is ignored rather than attempted.
     available: list[str] = field(default_factory=list)

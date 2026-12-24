@@ -32,6 +32,17 @@ SEVLINE_URL = _str("SEVLINE_URL", "http://sevline-api:4000")
 SEVLINE_SERVICE_TOKEN = _str("SEVLINE_SERVICE_TOKEN")
 WEBHOOK_SECRET = _str("WEBHOOK_SECRET")
 
+# The remediation service, over A2A. Empty means Firebreak can investigate and propose but
+# never execute: proposals are still recorded in Sevline and the run escalates after the
+# approval rather than acting on it. That degradation is deliberate -- an incident responder
+# with a diagnosis and no automation is in a far better place than one with neither.
+REMEDIATION_A2A_URL = _str("REMEDIATION_A2A_URL")
+# One skill call. Verification is the long one: a 90s settle plus a 300s window, and the
+# client has to outlast it or it would report "did not finish" on a verification that did.
+REMEDIATION_TIMEOUT_SECONDS = _float("REMEDIATION_TIMEOUT_SECONDS", 480.0)
+# The dry run reads a file and inspects a container; it should be quick or it is broken.
+REMEDIATION_DRY_RUN_TIMEOUT_SECONDS = _float("REMEDIATION_DRY_RUN_TIMEOUT_SECONDS", 60.0)
+
 MCP_URLS: dict[str, str] = {
     name: url
     for name, url in {
@@ -125,6 +136,27 @@ GROUPING_WINDOW_SECONDS = _int("GROUPING_WINDOW_SECONDS", 600)
 # token minute all crawl and can all pass their deadline, where two finishing and one waiting
 # produces two answers. Raise it with the rate limit.
 MAX_CONCURRENT_RUNS = _int("MAX_CONCURRENT_RUNS", 2)
+
+# --- approvals -------------------------------------------------------------------------
+
+# How long a tier 2 proposal may sit unanswered before the run gives up on it. Past this the
+# sweeper expires the ActionRequest and escalates, because a paused run that waits for ever is
+# indistinguishable from a run that died -- and the responder cannot tell which.
+#
+# Two hours: long enough to survive a handover, short enough that the answer arrives while the
+# evidence is still true. An action approved six hours after it was proposed would be executed
+# against a system that has moved on.
+ACTION_EXPIRY_SECONDS = _int("ACTION_EXPIRY_SECONDS", 7200)
+# How often the sweeper looks. Cheap: one indexed query.
+APPROVAL_SWEEP_SECONDS = _int("APPROVAL_SWEEP_SECONDS", 120)
+# How many times a run may re-plan after a rejection before it escalates. One: a responder who
+# rejected the first fix is telling the Commander something, and it is worth one more attempt
+# with that reason in front of it -- but a second rejection means the disagreement is not
+# about the detail, and a third proposal would be the agent arguing.
+MAX_REPLANS_AFTER_REJECTION = _int("MAX_REPLANS_AFTER_REJECTION", 1)
+# Whether verification failure asks remediation to revert. Off only for an eval that wants to
+# observe the failed state.
+UNDO_ON_FAILED_VERIFICATION = _str("UNDO_ON_FAILED_VERIFICATION", "1") != "0"
 
 # Set to "0" to run the API without consuming alerts, which is what the tests and the
 # one-shot CLI do.

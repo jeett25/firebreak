@@ -55,6 +55,20 @@ _ROUTES: dict[str, Route] = {
     "add_finding": Route("POST", "/api/incidents/{id}/findings", "finding:add"),
     "add_note": Route("POST", "/api/incidents/{id}/notes", "note:add"),
     "get_incident": Route("GET", "/api/incidents/{id}", "incident:read"),
+    # Session 8. The ActionRequest is the only Sevline write the graph makes synchronously
+    # rather than through the outbox, and the reason is the id: an approval card a responder
+    # can answer does not exist until Sevline has minted one, and the graph cannot pause on
+    # a decision about an action nobody can see. A queued create would pause the run on an
+    # id it does not have. So this one write is allowed to fail the node instead, and the
+    # node escalates -- which is the honest outcome, since there is no human path either.
+    "create_action": Route("POST", "/api/incidents/{id}/actions", "action:create"),
+    "get_action": Route("GET", "/api/actions/{id}", "action:read"),
+    # Only ever used for one status: `expired`. Every other result -- executing, executed,
+    # verified, undone, failed -- is reported by the remediation service with its own
+    # credential, which is what keeps the record of what happened independent of the agent
+    # that asked for it. An expiry has no executor to report it: nothing ran, and the only
+    # party that knows the question went stale is the one that asked it.
+    "report_result": Route("POST", "/api/actions/{id}/result", "action:result"),
 }
 
 _outside = {k: r.capability for k, r in _ROUTES.items() if r.capability not in AGENT_CAPABILITIES}
@@ -154,6 +168,24 @@ class SevlineClient:
 
     async def add_note(self, incident_id: str, body: str) -> dict[str, Any]:
         return await self._request("add_note", path_id=incident_id, body={"body": body})
+
+    async def create_action(self, incident_id: str, action: dict[str, Any]) -> dict[str, Any]:
+        """Propose a fix. Idempotent on `idempotencyKey`, which is derived from the run and
+        the proposal, so a resumed node asks the same question rather than a second one."""
+        return await self._request("create_action", path_id=incident_id, body=action)
+
+    async def expire_action(self, action_id: str, reason: str) -> dict[str, Any]:
+        """Mark a proposal nobody answered as expired. See the route table above."""
+        return await self._request(
+            "report_result",
+            path_id=action_id,
+            body={"status": "expired", "details": {"reason": reason[:1000], "by": "firebreak"}},
+        )
+
+    async def get_action(self, action_id: str) -> dict[str, Any]:
+        """Read an ActionRequest back. Used to confirm the state a webhook claims, since a
+        webhook body is an assertion and the record is the fact."""
+        return await self._request("get_action", path_id=action_id)
 
     async def reachable(self, budget: float = 2.0) -> bool:
         try:

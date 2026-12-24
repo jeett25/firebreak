@@ -235,6 +235,61 @@ services:
       sevline-api:
         condition: service_healthy
 
+  remediation:
+    build:
+      context: ../remediation
+    restart: unless-stopped
+    ports:
+      # Localhost only. Nothing about this service goes through Caddy: Firebreak calls it over
+      # the internal network, and the port is here so `curl localhost:8100/health` and the
+      # agent card at /.well-known/agent-card.json can be read by hand.
+      - '127.0.0.1:8100:8100'
+    environment:
+      REMEDIATION_PUBLIC_URL: http://remediation:8100
+      POLICY_PATH: /app/policy.yaml
+      FLAGD_FILE: /etc/flagd/demo.flagd.json
+      DOCKER_SOCKET: /var/run/docker.sock
+      SEVLINE_URL: http://sevline-api:4000
+      # Its OWN token, not Firebreak's. See infra/.env.example for why there are two.
+      SEVLINE_SERVICE_TOKEN: ${REMEDIATION_SERVICE_TOKEN:-}
+      # Verification reads the same recording rules the alerts fire on. Prometheus only exists
+      # under the `lab` profile, so with plain `make up` this service reports
+      # `prometheusReachable: false` and every verification comes back `unknown` -- which is
+      # reported as unverified, never as success.
+      PROMETHEUS_URL: http://prometheus:9090
+      # For its own change_log row, so a flag it changed is attributed to remediation rather
+      # than being found two seconds later by mcp-changes's watcher as an anonymous edit.
+      DATABASE_URL: postgresql://firebreak:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}@postgres:5432/firebreak
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      NARRATOR_MODEL: ${NARRATOR_MODEL:-openai/gpt-oss-20b}
+      OTEL_SERVICE_NAME: remediation
+    volumes:
+      # Read-WRITE. This is the ONLY read-write mount of the flag file anywhere in the stack:
+      # mcp-changes mounts the same directory `:ro` and nothing else mounts it at all, which is
+      # what makes "only remediation can change the target" a property of this file and not
+      # only of the code.
+      - ./otel-demo/run/flagd:/etc/flagd
+      # The Docker socket, for restart_service (PROJECT.md section 9). This is the sharpest
+      # edge in the system and the first thing to look at in a review: the socket is root on
+      # the host. What bounds it is the allow-list and deny-list in remediation/policy.yaml,
+      # and the fact that exactly three Docker endpoints are ever called -- inspect, restart
+      # and ping (see effects/containers.py). Comment this line out to run without restarts;
+      # the service then reports restart_service as unavailable at boot rather than failing at
+      # the moment one is approved.
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=5)
+      <<: *timing
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sevline-api:
+        condition: service_healthy
+
   firebreak:
     build:
       context: ../apps/firebreak
@@ -276,6 +331,13 @@ services:
       MCP_OPENSEARCH_URL: http://mcp-opensearch:9003/mcp
       MCP_CHANGES_URL: http://mcp-changes:9004/mcp
       MCP_SEVLINE_URL: http://mcp-sevline:9005/mcp
+      # The remediation service, over A2A. Unset and Firebreak investigates and diagnoses but
+      # never proposes a fix for approval; /health says so under `degraded`.
+      REMEDIATION_A2A_URL: http://remediation:8100
+      ACTION_EXPIRY_SECONDS: ${ACTION_EXPIRY_SECONDS:-7200}
+      APPROVAL_SWEEP_SECONDS: ${APPROVAL_SWEEP_SECONDS:-120}
+      MAX_REPLANS_AFTER_REJECTION: ${MAX_REPLANS_AFTER_REJECTION:-1}
+      UNDO_ON_FAILED_VERIFICATION: ${UNDO_ON_FAILED_VERIFICATION:-1}
       # Retrieval. The models are baked into the image; only the corpus is mounted, so editing a
       # runbook and restarting re-ingests it without a rebuild.
       KNOWLEDGE_ROOT: /app/knowledge
@@ -311,6 +373,8 @@ services:
       mcp-changes:
         condition: service_healthy
       mcp-sevline:
+        condition: service_healthy
+      remediation:
         condition: service_healthy
 
 volumes:

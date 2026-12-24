@@ -351,11 +351,18 @@ async def decide(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str
     if state.get("escalation"):
         return {}
 
-    step_id = "s-propose"
+    # Numbered, so a re-plan's step does not overwrite the first proposal's in the UI.
+    attempt = int(state.get("replans", 0))
+    step_id = "s-propose" if not attempt else f"s-propose-{attempt + 1}"
     await bus.publish(
         run_id,
         "step",
-        {"id": step_id, "agent": "commander", "label": "Choosing an action", "status": "running"},
+        {
+            "id": step_id,
+            "agent": "commander",
+            "label": "Choosing an action" if not attempt else "Choosing a different action",
+            "status": "running",
+        },
     )
     try:
         from firebreak.agents.schemas import RankedHypothesis, Ranking
@@ -382,6 +389,10 @@ async def decide(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str
             context=state["context"],
             findings=list({f["id"]: f for f in (state.get("findings") or [])}.values()),
             ranking=ranking,
+            # Empty on the first pass. After a rejection, the action a responder refused and
+            # the reason they gave, so the Commander answers the objection instead of
+            # proposing the same fix again (see approval.replan).
+            rejected=list(state.get("rejected_actions") or []),
         )
     except (BudgetExceeded, ModelUnavailable) as exc:
         await bus.publish(run_id, "step", {"id": step_id, "agent": "commander", "status": "failed"})
@@ -407,17 +418,26 @@ async def decide(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str
 async def finish(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str, Any]:
     """Record how the run ended.
 
-    `awaiting_approval` is where a successful Session 6 run stops. Session 8 replaces this
-    node's tail with `interrupt()`, so the run pauses here rather than ending, and resumes on
-    the approval webhook.
+    Since Session 8 a run can reach here five ways, and the status has to tell them apart,
+    because the next thing a responder does depends on which one it was:
+
+    * **resolved** -- the fix ran and the recovery signal came back. The only clean ending.
+    * **escalated** -- anything that needs a human: no evidence, a refused dry run, a
+      rejection, an expiry, a failed verification, or a provider that ran out of quota. The
+      escalation's own text says which.
+    * **failed** -- set by the runner, not here: the run died.
+
+    The run does *not* end at `awaiting_approval` any more. That state is set by
+    `request_approval` and the graph then stops inside `await_decision`'s `interrupt()`,
+    which means this node is never reached while a human is still being waited on.
     """
     run_id = state["run_id"]
     escalation = state.get("escalation")
-    status = (
-        "escalated"
-        if escalation
-        else ("awaiting_approval" if state.get("proposed_action") else "resolved")
-    )
+    verification = state.get("verification") or {}
+    verified = verification.get("actionStatus") == "verified"
+    # No escalation means the whole path ran: proposed, approved, executed, verified. Every
+    # other ending sets one, including a verification that failed.
+    status = "escalated" if escalation else "resolved"
 
     if escalation:
         await repo.update_run(run_id, escalation=escalation)
@@ -431,6 +451,8 @@ async def finish(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str
             "status": status,
             "headline": state.get("headline", ""),
             "findings": len(state.get("findings") or []),
+            "actionRequestId": state.get("action_request_id", ""),
+            "verified": verified,
         },
     )
     await bus.publish(run_id, "cost", runtime.context.meter.snapshot())

@@ -146,6 +146,10 @@ export async function decideAction(id, { decision, reason, version }, user) {
 }
 
 const RESULT_EVENT = {
+  // Nobody answered. Its own event type, not a rejection: a rejection is a decision and
+  // carries a reason, an expiry is the absence of one, and conflating them would put words
+  // in a responder's mouth on the permanent record.
+  expired: 'action_expired',
   executing: null, // No timeline noise: the UI already shows "approved".
   executed: 'action_executed',
   verified: 'action_verified',
@@ -155,12 +159,18 @@ const RESULT_EVENT = {
 };
 
 const AI_STATUS_FOR_RESULT = {
+  expired: 'escalated',
   executing: 'executing',
   executed: 'executing',
   verified: 'done',
   verification_failed: 'investigating',
   undone: 'escalated',
   failed: 'escalated',
+};
+
+const RESULT_BODY = {
+  expired: (action) =>
+    `No one answered this ${action.actionType} proposal in time, so it expired. Nothing ran.`,
 };
 
 /**
@@ -191,7 +201,9 @@ export async function reportResult(id, { status, details }, user) {
           user,
           type,
           {
-            body: `${updated.actionType}: ${status.replace('_', ' ')}`,
+            body:
+              RESULT_BODY[status]?.(updated) ??
+              `${updated.actionType}: ${status.replace('_', ' ')}`,
             data: { actionId: String(updated._id), actionType: updated.actionType, details },
           },
           session,

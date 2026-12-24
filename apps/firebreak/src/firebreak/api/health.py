@@ -64,6 +64,16 @@ async def health(request: Request) -> dict[str, Any]:
         body["runs_waiting"] = svc.runner.waiting if svc.runner else []
         body["intake"] = svc.intake is not None
         body["outbox_worker"] = svc.outbox is not None
+        body["approval_sweeper"] = svc.sweeper is not None
+        # Resolves the agent card, so this reports what the remediation service *says* it can
+        # do rather than only that a port is open. A card with three skills instead of four
+        # would mean the two sides have drifted, which is worth seeing here rather than when
+        # an action is approved.
+        body["remediation"] = (
+            await svc.remediation.probe()
+            if svc.remediation is not None
+            else {"reachable": False, "reason": "no client"}
+        )
     else:
         body["status"] = "starting"
 

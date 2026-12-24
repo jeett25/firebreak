@@ -21,6 +21,10 @@ dependencies = [
     "langchain-core==1.9.6",
     "langchain-groq==1.2.1",
     "langchain-mcp-adapters==0.3.2",
+    # A2A, for talking to the remediation service. Client only -- the `http-server` extra is
+    # remediation's, since Firebreak serves no A2A surface of its own. 1.4.1 implements
+    # protocol 1.0, where the agent card is a protobuf message; see remediation/src/card.py.
+    "a2a-sdk==1.4.1",
     # Retrieval. fastembed is ONNX, so embeddings and reranking cost about 150 MB of model
     # files and no torch -- which is what makes them affordable on the 8 GB lab machine.
     # pgvector is here for its psycopg adapter as much as its SQLAlchemy type: without it a

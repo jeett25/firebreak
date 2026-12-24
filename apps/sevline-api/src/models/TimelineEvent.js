@@ -18,6 +18,7 @@ export const EVENT_TYPES = [
   'action_verified',
   'action_failed',
   'action_undone',
+  'action_expired',
   'postmortem_drafted',
   'postmortem_draft_accepted',
   'ai_escalated',
@@ -31,6 +32,7 @@ export const AGENT_EVENT_TYPES = [
   'action_verified',
   'action_failed',
   'action_undone',
+  'action_expired',
   'postmortem_drafted',
   'ai_escalated',
 ];

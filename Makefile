@@ -7,7 +7,7 @@ NET = $(shell $(COMPOSE) config --format json | python3 -c \
         "import json,sys; print(json.load(sys.stdin)['networks']['default']['name'])")
 
 .PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay \
-	rag-ingest rag-eval rag-search
+	rag-ingest rag-eval rag-search card a2a actions
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -42,6 +42,21 @@ mcp-smoke: ## Call every tool on every MCP server, or one with S=jaeger
 	  --volume "$(CURDIR)/mcp/scripts":/scripts:ro \
 	  ghcr.io/astral-sh/uv:python3.12-bookworm-slim \
 	  uv run --quiet --no-project --with mcp==1.30.0 /scripts/smoke.py $(or $(S),all)
+
+card: ## Read the remediation service's A2A agent card
+	@curl -fsS localhost:8100/.well-known/agent-card.json | python3 -m json.tool
+
+# The remediation service is only reachable over A2A, so this is how you drive it by hand.
+# It takes the same JSON the graph sends:
+#   make a2a SKILL=dry_run_action ACTION='{"action_type":"disable_flag","params":{"flag":"paymentFailure"}}'
+a2a: ## Call one remediation skill by hand
+	@test -n "$(SKILL)" || (echo 'set SKILL=dry_run_action|execute_action|verify_action|undo_action' && exit 1)
+	@uv run --quiet --project remediation remediation/scripts/call.py \
+		"$(or $(URL),http://localhost:8100)" "$(SKILL)" '$(or $(ACTION),{})'
+
+actions: ## List the ActionRequests on one incident: make actions I=INC-14
+	@test -n "$(I)" || (echo 'set I=INC-14' && exit 1)
+	@python3 infra/show_actions.py "$(I)"
 
 # Start a run without waiting for a real alert. See infra/send_alert.py for the options.
 #   make alert S=payment K=ServiceHighErrorRate

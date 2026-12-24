@@ -18,10 +18,13 @@ from fastapi import HTTPException, Request, status
 class Services:
     redis: Any
     sevline: Any
+    # The A2A client for the remediation service. `configured` is false when no URL is set.
+    remediation: Any
     registry: Any
     runner: Any
     intake: Any
     outbox: Any
+    sweeper: Any
     started_at: float
     degraded: dict[str, str]
 

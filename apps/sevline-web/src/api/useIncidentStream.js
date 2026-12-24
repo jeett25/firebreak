@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { ACTION_EVENT_TYPES } from '../components/timeline/eventTypes.js';
 
 /**
  * Live timeline for one incident over the SSE endpoint Session 2 added
@@ -32,6 +33,18 @@ export function useIncidentStream(incidentId, { enabled = true } = {}) {
       const event = JSON.parse(message.data).event;
       if (!event || seen.current.has(event.id)) return;
       seen.current.add(event.id);
+      // An action event means the ActionRequest behind the approval card has moved: approved,
+      // executed, verified, undone, expired. The card's own query polls every 20 seconds,
+      // which is fine for a proposal sitting still and far too slow for a fix running in front
+      // of someone -- "Approve" has to stop being a button the moment somebody else presses
+      // it. The event only says *that* it changed, so this refetches rather than patching:
+      // the timeline event carries an id and a type, not the action's new version.
+      if (ACTION_EVENT_TYPES.includes(event.type)) {
+        qc.invalidateQueries({ queryKey: ['incident', incidentId, 'actions'] });
+        if (event.data?.actionId) {
+          qc.invalidateQueries({ queryKey: ['action', event.data.actionId] });
+        }
+      }
       qc.setQueryData(key, (current) => {
         if (!current) return current;
         if (current.timeline.some((e) => e.id === event.id)) return current;

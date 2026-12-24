@@ -37,6 +37,24 @@ services:
       # do while building the corpus, not something the service needs in order to run.
       - ../evals:/app/evals:ro
 
+  remediation:
+    command:
+      - uvicorn
+      - --factory
+      - remediation.app:create_app
+      - --host=0.0.0.0
+      - --port=8100
+      - --no-access-log
+      - --reload
+      - --reload-dir=/app/src
+    volumes:
+      - ../remediation/src:/app/src
+      # Mounted, so editing the policy and restarting changes what this service will do
+      # without a rebuild. Still read-only: the service reads its policy and never writes it.
+      - ../remediation/policy.yaml:/app/policy.yaml:ro
+      - ./otel-demo/run/flagd:/etc/flagd
+      - /var/run/docker.sock:/var/run/docker.sock
+
   mongo:
     ports: ['127.0.0.1:27017:27017']
   postgres:

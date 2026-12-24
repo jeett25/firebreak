@@ -11,7 +11,7 @@ import { IncidentFields, parseServices } from '../components/IncidentFields.jsx'
 import { MutationError } from '../components/MutationError.jsx';
 import { Postmortem } from '../components/PostmortemForm.jsx';
 import { Timeline } from '../components/Timeline.jsx';
-import { InvestigationPanel } from '../components/agent/InvestigationPanel.jsx';
+import { APPROVALS_DOM_ID, InvestigationPanel } from '../components/agent/InvestigationPanel.jsx';
 import { ApprovalList } from '../components/approval/index.js';
 import { DetailsRail } from '../components/incident/DetailsRail.jsx';
 import { IncidentHeader } from '../components/incident/IncidentHeader.jsx';
@@ -71,7 +71,12 @@ export function IncidentPage() {
           page that blocks on a person, and a rail is where things go to be ignored. */}
       {/* The margin lives on the list, not on a wrapper: with no action to show the
           component renders nothing, and a wrapper would leave its gap behind. */}
-      <ApprovalList incident={incident} onEvidenceClick={scrollToFinding} className="mb-5" />
+      <ApprovalList
+        incident={incident}
+        onEvidenceClick={scrollToFinding}
+        className="mb-5"
+        id={APPROVALS_DOM_ID}
+      />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid min-w-0 content-start gap-5">

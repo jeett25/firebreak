@@ -23,12 +23,12 @@ function CardSkeleton() {
  * decided action is not removed: who approved or rejected what, and why, is the record
  * the incident is audited from.
  */
-export function ApprovalList({ incident, onEvidenceClick, className }) {
+export function ApprovalList({ incident, onEvidenceClick, className, id }) {
   const query = useIncidentActions(incident.id);
 
   if (query.isPending) {
     return (
-      <div className={className}>
+      <div className={className} id={id}>
         <CardSkeleton />
       </div>
     );
@@ -72,7 +72,7 @@ export function ApprovalList({ incident, onEvidenceClick, className }) {
   ];
 
   return (
-    <div className={className}>
+    <div className={className} id={id}>
       <ul className="grid gap-3">
         {ordered.map((action) => (
           <li key={action.id}>

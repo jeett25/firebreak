@@ -47,6 +47,10 @@ function describe(event) {
       return `${who} reported that the action failed`;
     case 'action_undone':
       return `${who} undid ${action ?? 'the action'}`;
+    // Not "${who} expired it": nobody did this. The subject is the proposal, because the
+    // event is that a question went unanswered, and naming an actor would imply a decision.
+    case 'action_expired':
+      return `${action ?? 'The proposed action'} expired unanswered`;
     case 'postmortem_drafted':
       return `${who} drafted a postmortem`;
     case 'postmortem_draft_accepted':
@@ -75,6 +79,8 @@ const MARKER = {
   action_verified: 'bg-st-resolved',
   action_failed: 'bg-sev1',
   action_undone: 'bg-sev2',
+  // Muted, not a severity colour: an expiry is a lapse, not a failure of the system.
+  action_expired: 'bg-muted',
   ai_escalated: 'bg-sev2',
   postmortem_draft_accepted: 'bg-st-monitoring',
 };

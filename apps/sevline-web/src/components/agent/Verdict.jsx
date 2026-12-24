@@ -20,9 +20,66 @@ import { agentMeta, confidenceTone, pct } from './agentMeta.js';
  * stable and belong in the data; a responder reading `f-change-flag-turned-on` at 2am is
  * being handed a database key and asked to do the join themselves.
  */
-export function Verdict({ hypotheses = [], proposal, findingsById, escalation, onJump }) {
+
+/**
+ * How far the proposed action got. Read from the run, not from the ActionRequest, because
+ * this panel is the *run's* account of itself -- the approval card above is Sevline's, and
+ * when the two disagree a responder should be able to see both rather than one that has
+ * quietly adopted the other's view.
+ */
+function actionOutcome({ actionRequestId, decision, execution, verification }) {
+  if (verification?.actionStatus === 'verified') return { stage: 'verified', verification };
+  if (verification?.actionStatus === 'undone') return { stage: 'undone', verification };
+  if (verification) return { stage: 'unverified', verification };
+  if (execution?.status === 'ok') return { stage: 'executed', execution };
+  if (execution) return { stage: 'execute_refused', execution };
+  if (decision?.decision === 'reject') return { stage: 'rejected', decision };
+  if (decision?.decision === 'expired') return { stage: 'expired', decision };
+  if (actionRequestId) return { stage: 'awaiting' };
+  return { stage: 'none' };
+}
+
+function outcomeLine(outcome) {
+  switch (outcome.stage) {
+    case 'verified':
+      return 'Approved, run, and the service recovered.';
+    case 'undone':
+      return 'It ran, the service did not recover, and the change was put back.';
+    case 'unverified':
+      return 'It ran, but recovery could not be confirmed. The change is still in place.';
+    case 'executed':
+      return 'Approved and run. Waiting on the recovery signal.';
+    case 'execute_refused':
+      return 'Approved, but the remediation service refused to run it. Nothing changed.';
+    case 'rejected':
+      return 'A responder rejected this. Nothing ran.';
+    case 'expired':
+      return 'Nobody answered in time, so this expired. Nothing ran.';
+    case 'awaiting':
+      return 'Waiting for a human to approve it. Nothing runs until somebody does.';
+    default:
+      // No ActionRequest at all: the dry run was refused, or Sevline would not take it. The
+      // escalation block below says which, so this does not guess.
+      return 'Firebreak proposed this but it never reached an approval. See the escalation below.';
+  }
+}
+
+export function Verdict({
+  hypotheses = [],
+  proposal,
+  findingsById,
+  escalation,
+  decision,
+  execution,
+  verification,
+  actionRequestId,
+  onJump,
+  onApprovalClick,
+}) {
   const top = hypotheses[0];
   if (!top && !proposal && !escalation) return null;
+
+  const outcome = actionOutcome({ actionRequestId, decision, execution, verification });
 
   const tone = top ? confidenceTone(top.confidence) : null;
   const evidence = (top?.evidenceIds ?? top?.evidenceRefs ?? [])
@@ -131,10 +188,24 @@ export function Verdict({ hypotheses = [], proposal, findingsById, escalation, o
             )}
           </dl>
 
-          {/* Said plainly rather than left to be inferred from a missing button: the run
-              reached an action, and nothing will run it until the approval flow lands. */}
+          {/* Where the action actually got to, and where to answer it. The panel does not
+              offer Approve itself: the decision belongs on the approval card at the top of
+              the page, which carries the blast radius, the undo plan and the confirmation
+              step. Two Approve buttons on one screen is two places to get it wrong. */}
           <p className="mt-2 border-t border-line/60 pt-1.5 text-2xs text-subtle">
-            Firebreak proposed this and stopped. Nothing runs without a human approving it.
+            {outcomeLine(outcome)}
+            {outcome.stage === 'awaiting' && onApprovalClick && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="text-muted underline underline-offset-2 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  onClick={onApprovalClick}
+                >
+                  Go to the approval card
+                </button>
+              </>
+            )}
           </p>
         </div>
       )}

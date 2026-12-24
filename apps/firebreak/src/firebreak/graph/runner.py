@@ -18,6 +18,8 @@ import asyncio
 import logging
 from typing import Any
 
+from langgraph.types import Command
+
 from firebreak import config
 from firebreak.agents.models import Meter, ModelUnavailable, build_chat_model
 from firebreak.db import repo
@@ -43,9 +45,12 @@ DEFAULT_SPECIALISTS = ("metrics", "change", "tracelog", "knowledge")
 class Runner:
     """Holds the compiled graph and the tool registry for the process."""
 
-    def __init__(self, registry: ToolRegistry, sevline: Any = None) -> None:
+    def __init__(
+        self, registry: ToolRegistry, sevline: Any = None, remediation: Any = None
+    ) -> None:
         self.registry = registry
         self.sevline = sevline
+        self.remediation = remediation
         self._graph: Any = None
         self._running: dict[str, asyncio.Task] = {}
         self._queued: dict[str, asyncio.Task] = {}
@@ -80,6 +85,56 @@ class Runner:
             if all(server in config.MCP_URLS for server in servers):
                 available.append(agent)
         return available
+
+    # --- resuming a paused run -------------------------------------------------------
+
+    async def resume(self, run_id: str, decision: dict[str, Any]) -> bool:
+        """Continue a run that is paused inside `await_decision`'s `interrupt()`.
+
+        Called by the approval webhook, and by the expiry sweeper with a synthetic `expired`
+        decision. Returns False when the run is not resumable, which the caller reports --
+        a webhook that cheerfully returns 204 for a run it did nothing with is a webhook that
+        hides a bug for weeks.
+
+        Resuming does **not** re-run the investigation. `Command(resume=...)` hands the value
+        to the waiting `interrupt()`, so the nodes that already finished stay finished; their
+        results come from the checkpoint, not from the models again. That is the whole reason
+        a human can take two hours to answer and the run costs nothing while they do.
+        """
+        if self._graph is None:
+            logger.error(
+                "cannot resume: the graph is not built", extra={"fields": {"run_id": run_id}}
+            )
+            return False
+        if run_id in self._queued:
+            logger.info(
+                "run is already running; not resuming", extra={"fields": {"run_id": run_id}}
+            )
+            return False
+        run = await repo.get_run(run_id)
+        if run is None:
+            return False
+        if run["status"] not in ("awaiting_approval", "executing", "verifying"):
+            logger.info(
+                "run is not waiting on a decision; ignoring",
+                extra={"fields": {"run_id": run_id, "status": run["status"]}},
+            )
+            return False
+
+        task = asyncio.create_task(
+            self._wait_then_resume(run_id, decision), name=f"resume:{run_id}"
+        )
+        self._queued[run_id] = task
+        task.add_done_callback(lambda _t, rid=run_id: self._queued.pop(rid, None))
+        return True
+
+    async def _wait_then_resume(self, run_id: str, decision: dict[str, Any]) -> None:
+        async with self._slot_gate():
+            self._running[run_id] = asyncio.current_task()  # type: ignore[assignment]
+            try:
+                await self._supervise(run_id, resume=decision)
+            finally:
+                self._running.pop(run_id, None)
 
     async def start(self, run_id: str) -> None:
         """Launch a run in the background. Returns as soon as it is scheduled."""
@@ -125,7 +180,7 @@ class Runner:
 
     # --- the run itself ----------------------------------------------------------------
 
-    async def _supervise(self, run_id: str) -> None:
+    async def _supervise(self, run_id: str, resume: dict[str, Any] | None = None) -> None:
         meter = Meter(run_id=run_id)
         try:
             context = await self._context(meter)
@@ -152,12 +207,42 @@ class Runner:
             )
             return
 
+        # A resume hands the decision to the waiting `interrupt()`; a fresh start hands the
+        # initial state. Both go through the same supervision, so a run that dies after an
+        # approval is reported the same way as one that dies during the investigation.
+        payload: Any = (
+            Command(resume=resume)
+            if resume is not None
+            else IncidentState(
+                run_id=run_id,
+                findings=[],
+                specialist_summaries=[],
+                rejected_actions=[],
+                replans=0,
+            )
+        )
         try:
             with tracing.run_span(run_id):
-                await self._graph.ainvoke(
-                    IncidentState(run_id=run_id, findings=[], specialist_summaries=[]),
+                result = await self._graph.ainvoke(
+                    payload,
                     config={"configurable": {"thread_id": run_id}, "recursion_limit": 40},
                     context=context,
+                )
+            # An interrupt is not an ending. `ainvoke` returns as soon as the graph pauses,
+            # with `__interrupt__` in the result, and the run stays `awaiting_approval` until
+            # a webhook resumes it. Logged so that a run which stops producing events can be
+            # told apart from one that stopped working.
+            if isinstance(result, dict) and result.get("__interrupt__"):
+                logger.info(
+                    "run paused for a human decision",
+                    extra={
+                        "fields": {
+                            "run_id": run_id,
+                            "action": (await repo.get_run(run_id) or {}).get(
+                                "action_request_id", ""
+                            ),
+                        }
+                    },
                 )
         except asyncio.CancelledError:
             # Shutdown, not failure. The checkpoint stands and the startup sweep resumes it.
@@ -193,5 +278,6 @@ class Runner:
             specialist_model_name=config.SPECIALIST_MODEL,
             registry=self.registry,
             sevline=self.sevline,
+            remediation=self.remediation,
             available=self.specialists(),
         )

@@ -49,8 +49,15 @@ export const ACTION_TRANSITIONS = {
   failed: [],
 };
 
-// Statuses the remediation service may report back through /actions/:id/result.
+// Statuses an agent may report back through /actions/:id/result.
+//
+// `expired` is here, alongside the remediation service's five, for a reason worth stating:
+// it is not a result, it is the absence of one. Nobody answered. Firebreak is the side that
+// knows when it asked, so Firebreak is the side that has to say the question has gone stale --
+// the alternative is an approval card that waits for ever and a paused run that looks
+// identical to a dead one.
 export const RESULT_STATUSES = [
+  'expired',
   'executing',
   'executed',
   'verified',

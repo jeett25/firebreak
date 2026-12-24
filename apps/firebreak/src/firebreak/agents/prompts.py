@@ -181,7 +181,33 @@ Rules:
   rationale. That is a good outcome, not a failure.
 - You are not claiming the action is safe. You are stating what you would do and what you
   know. The remediation service checks its own policy and the human's approval
-  independently, and will refuse you if you are wrong."""
+  independently, and will refuse you if you are wrong.
+- If you are shown actions a responder has already REJECTED, you may not propose any of them
+  again. Read the reason they gave: it is information you did not have. If it rules out your
+  whole line of reasoning and nothing else in the evidence supports a change, propose
+  `no_action` and say so. Proposing the same fix a second time is the one thing you must
+  not do."""
+
+
+def rejected_block(rejected: list[dict]) -> str:
+    """The responder's own words, for a second proposal.
+
+    Shown verbatim rather than summarised. A rejection reason is written by a human for a
+    machine to read, and the detail in it -- "the error rate moved before the flag changed" --
+    is usually the exact fact that breaks the first hypothesis.
+    """
+    if not rejected:
+        return ""
+    lines = []
+    for item in rejected:
+        params = ", ".join(f"{k}={v}" for k, v in (item.get("params") or {}).items())
+        lines.append(
+            f"- {item.get('actionType', '?')}({params}) was rejected by "
+            f"{item.get('by') or 'a responder'}: {item.get('reason', '(no reason recorded)')}"
+        )
+    return (
+        "ALREADY REJECTED -- do not propose any of these again:\n" + "\n".join(lines)
+    )
 
 
 def escalation_system() -> str:

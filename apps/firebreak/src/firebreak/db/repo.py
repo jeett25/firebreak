@@ -124,6 +124,10 @@ async def update_run(run_id: str, **fields: Any) -> None:
         "hypotheses",
         "proposal",
         "escalation",
+        "action_request_id",
+        "decision",
+        "execution",
+        "verification",
         "error",
         "models",
         "finished_at",
@@ -145,6 +149,44 @@ async def finish_run(run_id: str, status: str, error: str | None = None) -> None
             "UPDATE runs SET status = %s, error = %s, finished_at = now() WHERE id = %s",
             (status, error, run_id),
         )
+
+
+async def run_for_action(action_request_id: str) -> dict[str, Any] | None:
+    """The run waiting on this Sevline ActionRequest.
+
+    The approval webhook carries an action id and nothing else, so this is the only way back
+    from a decision to the paused graph. Newest first, because an incident re-investigated
+    after a rejection can own more than one action over its life.
+    """
+    async with pool().connection() as conn:
+        return await (
+            await conn.execute(
+                "SELECT * FROM runs WHERE action_request_id = %s "
+                "ORDER BY started_at DESC LIMIT 1",
+                (action_request_id,),
+            )
+        ).fetchone()
+
+
+async def runs_awaiting_approval(older_than_seconds: int) -> list[dict[str, Any]]:
+    """Runs that have been waiting on a human for longer than the expiry window.
+
+    Driven off `runs`, not off Sevline: Firebreak is the side that knows when it asked, and
+    the sweeper has to work even when Sevline's own clock and ours disagree.
+    """
+    async with pool().connection() as conn:
+        return await (
+            await conn.execute(
+                """
+                SELECT * FROM runs
+                 WHERE status = 'awaiting_approval'
+                   AND action_request_id IS NOT NULL
+                   AND started_at < now() - make_interval(secs => %s)
+                 ORDER BY started_at
+                """,
+                (older_than_seconds,),
+            )
+        ).fetchall()
 
 
 async def list_runs(limit: int = 50) -> list[dict[str, Any]]:

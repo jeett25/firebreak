@@ -25,12 +25,14 @@ from firebreak import config
 from firebreak.api import alerts, health, webhooks
 from firebreak.api.deps import Services
 from firebreak.api.stream import router as stream_router
+from firebreak.approvals import ApprovalSweeper
 from firebreak.db import pool
 from firebreak.events import bus
 from firebreak.graph.runner import Runner
 from firebreak.log import configure_logging
 from firebreak.outbox.worker import OutboxWorker
 from firebreak.rag import embed, ingest
+from firebreak.remediation import RemediationClient
 from firebreak.sevline import SevlineClient
 from firebreak.telemetry import tracing
 from firebreak.tools.mcp import ToolRegistry
@@ -42,11 +44,13 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     degraded: dict[str, str] = {}
     sevline = SevlineClient()
+    remediation = RemediationClient()
     registry = ToolRegistry()
-    runner = Runner(registry, sevline)
+    runner = Runner(registry, sevline, remediation)
     redis_client = None
     intake = None
     outbox = None
+    sweeper = None
 
     if not config.DATABASE_URL:
         degraded["postgres"] = "DATABASE_URL is not set"
@@ -70,6 +74,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         degraded["sevline"] = "SEVLINE_SERVICE_TOKEN is not set; run `make token`"
     if not config.GROQ_API_KEY:
         degraded["model"] = "GROQ_API_KEY is not set; runs will escalate immediately"
+    if not remediation.configured:
+        # Not fatal, and worth being precise about what is lost: Firebreak still investigates,
+        # still reaches a conclusion and still writes it to the incident. What it cannot do is
+        # propose a fix for approval, because the dry run that fills the approval card comes
+        # from the remediation service. So those runs escalate with the diagnosis instead.
+        degraded["remediation"] = (
+            "REMEDIATION_A2A_URL is not set; runs escalate with a diagnosis instead of proposing "
+            "a fix for approval"
+        )
 
     tracing.configure()
 
@@ -103,6 +116,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if config.OUTBOX_ENABLED:
             outbox = OutboxWorker(sevline)
             await outbox.start()
+        # Started before intake, so a stale approval left by a restart is expired before any
+        # new alert arrives and competes for the one model quota.
+        sweeper = ApprovalSweeper(sevline, runner.resume)
+        await sweeper.start()
         if config.INTAKE_ENABLED and redis_client is not None:
             from firebreak.intake.consumer import Intake
 
@@ -117,10 +134,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.services = Services(
         redis=redis_client,
         sevline=sevline,
+        remediation=remediation,
         registry=registry,
         runner=runner,
         intake=intake,
         outbox=outbox,
+        sweeper=sweeper,
         started_at=time.monotonic(),
         degraded=degraded,
     )
@@ -143,9 +162,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await intake.stop()
             # Intake owns this one, so intake closes it.
             await intake.redis.aclose()
+        if sweeper is not None:
+            await sweeper.stop()
         await runner.stop()
         if outbox is not None:
             await outbox.stop()
+        await remediation.aclose()
         await sevline.aclose()
         await bus.close_redis()
         await pool.close_pool()

@@ -79,6 +79,16 @@ class Run(Base):
     hypotheses: Mapped[list | None] = mapped_column(JSONB)
     proposal: Mapped[dict | None] = mapped_column(JSONB)
     escalation: Mapped[dict | None] = mapped_column(JSONB)
+    # The Sevline ActionRequest this run is waiting on, or acted on. Indexed because the
+    # approval webhook arrives knowing only the action id and has to find the run to resume.
+    action_request_id: Mapped[str | None] = mapped_column(String(64))
+    # Filled on resume: who decided, which way, and why. Kept on the run as well as in
+    # Sevline so the agent endpoint can answer without a second service being up.
+    decision: Mapped[dict | None] = mapped_column(JSONB)
+    # What remediation reported back, over A2A. `execution` is the effect; `verification` is
+    # the recovery signal that followed it, including an undo if the signal never arrived.
+    execution: Mapped[dict | None] = mapped_column(JSONB)
+    verification: Mapped[dict | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
     models: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     # Set by the eval runner (Session 10) so a run can be attributed to a scenario.
@@ -96,6 +106,7 @@ class Run(Base):
             postgresql_where=text(f"status IN ({', '.join(repr(s) for s in OPEN_STATUSES)})"),
         ),
         Index("ix_runs_sevline_incident_id", "sevline_incident_id"),
+        Index("ix_runs_action_request_id", "action_request_id"),
         Index("ix_runs_started_at", "started_at"),
     )
 

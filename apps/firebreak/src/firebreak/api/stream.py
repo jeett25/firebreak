@@ -98,6 +98,13 @@ async def get_run(incident_id: str, _: Svc) -> dict[str, Any]:
             ],
             "hypotheses": run["hypotheses"] or [],
             "proposal": run["proposal"],
+            # The human-in-the-loop tail (Session 8). `actionRequestId` is what lets the UI
+            # tie the agent panel's proposal to the approval card above it -- without it the
+            # two are the same action described twice with no link between them.
+            "actionRequestId": run["action_request_id"],
+            "decision": run["decision"],
+            "execution": run["execution"],
+            "verification": run["verification"],
             "escalation": run["escalation"],
             "error": run["error"],
             "cost": {

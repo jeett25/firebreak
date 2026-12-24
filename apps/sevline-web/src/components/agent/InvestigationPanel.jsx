@@ -32,6 +32,9 @@ const reducedMotion = () =>
  * `aiStatus` comes from the incident rather than from the run, because the incident is the
  * system of record -- the panel narrates Firebreak's state, it does not decide it.
  */
+// Shared with IncidentPage, which puts it on the approval list's wrapper.
+export const APPROVALS_DOM_ID = 'incident-approvals';
+
 export function InvestigationPanel({ incidentId, aiStatus = 'idle' }) {
   const investigated = aiStatus !== 'unavailable';
   const run = useAgentRun(incidentId, { enabled: investigated });
@@ -41,6 +44,17 @@ export function InvestigationPanel({ incidentId, aiStatus = 'idle' }) {
   // Every event moves the cost meter, so this is the one value that changes on any
   // arrival — steps merge in place and would not change a length-based signal.
   const { ref: scrollRef, pinned, onScroll, jumpToLatest } = useStickToBottom(run.cost.wallMs);
+
+  // The approval card lives at the top of the main column, outside this panel. Addressed by
+  // DOM id rather than through a prop chain: the panel is three components deep and the only
+  // thing it needs is "take me there", which is a scroll, not state.
+  const onApprovalClick = () => {
+    const el = document.getElementById(APPROVALS_DOM_ID);
+    if (!el) return;
+    el.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    // Focus follows the scroll, or a keyboard user is moved nowhere at all.
+    el.querySelector('button, [href], input, textarea')?.focus({ preventScroll: true });
+  };
 
   const jumpToFinding = (findingId) => {
     const el = document.getElementById(findingDomId(findingId));
@@ -108,7 +122,12 @@ export function InvestigationPanel({ incidentId, aiStatus = 'idle' }) {
                 proposal={run.proposal}
                 findingsById={findingsById}
                 escalation={run.escalation}
+                decision={run.decision}
+                execution={run.execution}
+                verification={run.verification}
+                actionRequestId={run.actionRequestId}
                 onJump={jumpToFinding}
+                onApprovalClick={onApprovalClick}
               />
               <Hypotheses
                 hypotheses={run.hypotheses}

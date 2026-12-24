@@ -25,6 +25,7 @@ from .prompts import (
     commander_plan_system,
     commander_ranking_system,
     escalation_system,
+    rejected_block,
 )
 from .schemas import Escalation, InvestigationPlan, ProposedAction, Ranking
 
@@ -144,8 +145,14 @@ async def propose(
     context: dict[str, Any],
     findings: list[dict[str, Any]],
     ranking: Ranking,
+    rejected: list[dict[str, Any]] | None = None,
 ) -> ProposalOutcome:
-    """Choose one catalog action, or escalate."""
+    """Choose one catalog action, or escalate.
+
+    `rejected` is empty on the first attempt and carries the actions a responder has already
+    turned down, with their reasons, on a re-plan. A proposal that repeats a rejected action
+    is refused here rather than being sent to a human twice (see `approval.replan`).
+    """
     if not ranking.hypotheses:
         return ProposalOutcome(
             None,
@@ -173,6 +180,7 @@ async def propose(
                     f"(service {top.service or 'unknown'}, confidence {top.confidence:.2f})\n"
                     f"  {top.reasoning}\n\n"
                     f"FINDINGS:\n{_findings_block(findings)}"
+                    + (f"\n\n{rejected_block(rejected or [])}" if rejected else "")
                 )
             ),
         ],
@@ -192,6 +200,39 @@ async def propose(
                 context=context,
                 findings=findings,
                 reason=f"the Commander proposed no action: {action.rationale}",
+            ),
+        )
+
+    repeated = next(
+        (
+            item
+            for item in (rejected or [])
+            if item.get("actionType") == action.action_type
+            and {k: str(v) for k, v in (item.get("params") or {}).items()} == params
+        ),
+        None,
+    )
+    if repeated is not None:
+        # Belt and braces over the prompt rule. A model that proposes a rejected action again
+        # is not going to be stopped by having been told not to, and a responder must not be
+        # shown the same card twice.
+        logger.warning(
+            "the Commander re-proposed a rejected action",
+            extra={"fields": {"action": action.action_type, "params": params}},
+        )
+        return ProposalOutcome(
+            None,
+            await _escalate(
+                meter=meter,
+                model=model,
+                model_name=model_name,
+                context=context,
+                findings=findings,
+                reason=(
+                    f"the Commander proposed {action.action_type} again after it was rejected "
+                    f"({repeated.get('reason', 'no reason recorded')}), so there is no second "
+                    "fix to offer"
+                ),
             ),
         )
 

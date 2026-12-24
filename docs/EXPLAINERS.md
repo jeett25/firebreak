@@ -877,3 +877,170 @@ right -- but it turned "three services are on fire" into the word "3". Which thr
 **Where:** `apps/firebreak/src/firebreak/tools/shape.py`, `components/agent/ResultPreview.jsx`.
 **See it working:** expand the `alerts` call under How Firebreak investigated: the firing alerts are
 listed by service, their `active_since` values rendered in local time by `RichText`.
+
+## 45. A2A, and why remediation is a separate process (Session 8)
+**What it does:** `remediation` is a service Firebreak talks to over A2A rather than a module it
+imports. It holds the only two write paths in the system -- the flagd file, mounted read-write here
+and read-only everywhere else, and the Docker socket.
+**How it works:** it serves an *agent card* at `/.well-known/agent-card.json` naming four skills,
+and takes JSON-RPC requests whose message carries a data part. Firebreak resolves that card once at
+startup, caches it, and sends `{skill, action}`; progress arrives as streamed status updates and the
+answer as one data artifact.
+**Why this design:** the investigating agents read attacker-controllable text all day -- log lines,
+span attributes, flag descriptions. Give them a write tool and a prompt injection in a log line is a
+production change. Across a process boundary, the worst a compromised agent can do is *ask*, and
+everything below has to agree.
+**Where:** `remediation/src/remediation/{app,card,executor}.py`,
+`apps/firebreak/src/firebreak/remediation/client.py`.
+**See it working:** `make card`, then
+`make a2a SKILL=dry_run_action ACTION='{"action_type":"disable_flag","params":{"flag":"paymentFailure"}}'`.
+**The gotcha:** A2A data parts are `google.protobuf.Value`, which stores every number as a double,
+so `tier: 2` arrives as `2.0`. Both ends validate through Pydantic, which coerces it back -- but a
+hand-written consumer comparing `== 2` would silently be wrong.
+**Interview angle:** *Why not just call a function?* Because the security boundary is the only thing
+making "agents never get write access" true. In one process it is a code review convention; across
+two it is a credential the agent does not have.
+
+## 46. The gate (Session 8)
+**What it does:** every skill runs the same ordered checks and stops at the first failure:
+policy, rate, approval, precondition, effect, change log.
+**How it works:** `policy.yaml` is loaded and validated at startup. `Policy.check()` answers whether
+the action is enabled at all, `tier_for()` decides its tier, and `rate_check()` counts executions in
+a one-hour deque. Then it asks Sevline, with its own credential, whether this exact action is
+approved. Only then does an effect happen.
+**Why this design:** three of those checks exist because the caller cannot be trusted even when the
+caller is us. **The tier in the request is ignored** -- `policy.yaml` decides, and a mismatch is
+reported; a caller that can name its own tier can name tier 1 and skip the human. **The approval
+check compares the action type and the parameters, not just the id** -- otherwise an approved
+`disable_flag(paymentFailure)` could be executed as `disable_flag(emitRawPii)`. **An unreachable
+Sevline is a refusal, not a retry** -- an action whose approval cannot be confirmed does not run.
+**Where:** `remediation/src/remediation/{policy,sevline,runner}.py`, `remediation/policy.yaml`.
+**See it working:** with a proposal sitting at `proposed`, call `execute_action` by hand: it comes
+back `refused` with "Sevline records this action as 'proposed', not approved. Nothing ran."
+**Interview angle:** *Why check approval again when Firebreak already knows it was approved?*
+Because Firebreak knowing is not evidence. The whole point of the second process is that it does not
+take the first one's word for the one fact that matters.
+
+## 47. The interrupt (Session 8)
+**What it does:** a run that reaches a tier 2 action stops dead in the middle of the graph, waits --
+for minutes or hours, across restarts -- and carries on from exactly that point when a human answers.
+**How it works:** LangGraph's `interrupt()` inside the `await_decision` node. Calling it throws; the
+checkpointer writes the whole state to Postgres and the run ends as far as the process is concerned.
+A webhook later calls `Command(resume=decision)`, LangGraph replays from the checkpoint and
+`interrupt()` returns the decision instead of throwing.
+**Why this design:** the alternative is a polling loop holding a task, a DB connection and the
+agents' context for two hours, dying with the process. The interrupt makes "waiting for a human" cost
+nothing. It is also why **nothing goes above the `interrupt()` in that node** -- on resume the node
+re-runs from the top, so any work there would happen twice.
+**Where:** `apps/firebreak/src/firebreak/graph/approval.py`, `graph/runner.py`.
+**See it working:** approve something in the UI and watch `firebreak` log `run paused at interrupt`
+and then, after the webhook, `resuming run` with the same run id.
+**Interview angle:** *What happens if the process restarts while a run is paused?* Nothing. The
+state is in Postgres, not in memory. That is the whole reason for the checkpointer.
+
+## 48. Dry run before anyone decides (Session 8)
+**What it does:** before Firebreak asks for approval, it asks remediation to dry-run the action, and
+puts the answer on the approval card: the real tier, the preconditions, what else is affected, the
+undo plan, and the exact PromQL that will be used to decide whether it worked.
+**How it works:** `dry_run_action` runs the whole gate and the precondition against the real target
+and then *stops* -- it has no code path to an effect. It reads the live flag file, so it can say
+"`paymentFailure` is already 'off'" before a human spends attention on a no-op.
+**Why this design:** an approval card that just names an action asks a responder to approve a
+sentence. The interesting facts -- is this flag even on, what does this touch, how do we undo it --
+are knowable before anyone decides, and all of them come from the service that will do the work, not
+from the model that proposed it.
+**Where:** `remediation/src/remediation/runner.py` (`dry_run`),
+`apps/firebreak/src/firebreak/graph/approval.py` (`dry_run` node).
+**See it working:** `make a2a SKILL=dry_run_action ACTION='{"action_type":"disable_flag","params":{"flag":"paymentFailure"}}'`
+prints the checks, the tier, the blast radius and the verification query without touching anything.
+**Interview angle:** *What stops a dry run from having an effect?* Not a flag -- the absence of a
+call. The dry run path never reaches an effect module, which is a stronger guarantee than
+`if dry_run: return`.
+
+## 49. Verification, and the three things it refuses to do (Session 8)
+**What it does:** after an action runs, remediation watches the same recording rule the alert fired
+on until it has been healthy for several consecutive samples, or the window runs out. If it never
+recovers, remediation undoes the action itself.
+**How it works:** settle for 90 seconds (a 2-minute rate needs time to move), then poll every 20
+seconds for up to 5 minutes, requiring 3 *consecutive* healthy samples.
+**Why this design:** three refusals, each a bug that would otherwise be invisible.
+*An absent series is `unknown`, never healthy* -- a service that has stopped emitting spans looks
+exactly like one with a zero error ratio, and reading the second as success means a crashed service
+reports as fixed. *Healthy samples must be consecutive* -- cumulative counting passes a service that
+dips under the threshold once while flapping. *`unknown` does not undo* -- reverting a change on no
+evidence is itself a change on no evidence.
+**Where:** `remediation/src/remediation/verify.py`.
+**See it working:** with the lab up, approve a `disable_flag` and watch the streamed progress count
+healthy samples; the result is `verified`, `verification_failed` (and undone), or `unknown`.
+**Interview angle:** *Why not just check once after a minute?* Because one sample cannot tell
+recovery from a gap between scrapes, and the cost of being wrong is "we told a human it's fixed".
+
+## 50. Expiry, and a status for the absence of an answer (Session 8)
+**What it does:** an action nobody answers does not wait forever. After two hours the run expires it
+and escalates, and the timeline says "disable_flag expired unanswered".
+**How it works:** a background sweeper in Firebreak asks for runs paused longer than the limit. For
+each it expires the ActionRequest in Sevline **first**, then resumes the run with
+`{"decision": "expired"}`. If the Sevline write fails, the run stays paused and is picked up next
+sweep.
+**Why that order:** the ActionRequest is what a human sees. Resuming first would let a run escalate
+past an action the UI still shows as awaiting a decision -- and someone would approve something that
+nothing is listening for any more.
+**The modelling bit:** `expired` is a *result* status, not a decision. Nobody expired it; it is the
+absence of a decision, which is why its timeline entry has no actor -- `"disable_flag expired
+unanswered"` rather than "X expired disable_flag".
+**Where:** `apps/firebreak/src/firebreak/approvals.py`, `packages/shared/src/action.js`,
+`apps/sevline-api/src/services/actionService.js`.
+**See it working:** set `ACTION_EXPIRY_SECONDS=60`, leave a proposal alone, and watch the entry
+appear on the incident timeline.
+**Interview angle:** *Why is expiry not a decision of `reject`?* Because a rejection carries a
+reason a responder gave, and re-planning against "a human said no, here's why" is sound. Re-planning
+against silence is not -- so expiry escalates instead.
+
+## 51. The webhook that actually resumes the run (Session 8)
+**What it does:** Sevline's decision webhook now does what it always said it would: four ordered
+checks, then `Command(resume=...)` on the paused run.
+**How it works:** verify the HMAC over the raw body; reject a timestamp outside a 5-minute window;
+claim the delivery id in Redis with `SET NX` and a 24-hour TTL; then **read the ActionRequest back
+from Sevline and confirm the claimed decision**. Only then resume.
+**Why the fourth check:** the first three prove the body came from something holding the shared
+secret, once, recently. They do not prove the body is *true*. The decision is the one fact that
+authorises a production change, so it is read from the system of record rather than believed.
+**Why Redis and not a dict:** the previous stub deduped in process memory, which means a restart
+replays every delivery and a second replica dedupes nothing.
+**Where:** `apps/firebreak/src/firebreak/api/webhooks.py`.
+**See it working:** approve in the UI; `firebreak` logs the delivery id, then `resuming run`. Send
+the same delivery twice and the second is dropped as a duplicate.
+**Interview angle:** *The HMAC was valid -- why look anything up?* An HMAC authenticates the sender,
+not the claim. Here the sender is trusted and the claim still gets checked, because the claim is
+what moves money.
+
+## 52. Rejection re-plans once, then escalates (Session 8)
+**What it does:** when a responder rejects a proposal with a reason, the run goes back to the
+commander, which proposes something else -- once. A second rejection escalates.
+**How it works:** `replan -> decide` is a real cycle in the graph. The rejected action and the
+responder's words are fed back in, and the rejected action is added to a list the commander must not
+re-propose. `MAX_REPLANS_AFTER_REJECTION` bounds the loop.
+**Why this design:** the rejection reason is usually the most valuable sentence in the whole
+incident -- "not during the sale" is context no telemetry contains. But a cycle with no bound is an
+agent arguing with a human, so the budget is one.
+**Where:** `apps/firebreak/src/firebreak/graph/approval.py`, `agents/{commander,prompts}.py`.
+**Belt and braces:** the prompt forbids re-proposing a rejected action, *and* `propose()` refuses
+one in code. A prompt rule is a request; the code check is the guarantee.
+**Interview angle:** *Why feed the human's words to the model at all -- isn't that untrusted input?*
+It is input from an authenticated human with the authority to decide, which is a different category
+from a log line. It is still fenced in the prompt, and it still cannot cause an action by itself.
+
+## 53. Two tokens for two processes (Session 8)
+**What it does:** remediation gets its own Sevline service token, separate from Firebreak's.
+**How it works:** a second token issued against the same bot user, with its own id for revoking.
+**Why this design:** so that revoking the agents' access does not also revoke the ability to check
+whether a human approved something. Those are different powers with different blast radii, and one
+credential cannot be revoked in two directions. Without it the service starts and refuses every
+`execute_action`, saying it cannot confirm an approval -- and `/health` says so at boot, rather than
+at the moment it matters.
+**Where:** `remediation/src/remediation/{config,sevline}.py`, `infra/docker-compose.yml`.
+**See it working:** `curl localhost:8100/health` -- `sevlineTokenConfigured` and, when it is false, a
+`degraded.sevline` line saying exactly what to run.
+**Interview angle:** *Why not one token with both scopes?* Because the scopes are the point. The
+interesting failure is "the agent was compromised"; the response is to revoke the agent, and that
+must leave the approval check standing.
