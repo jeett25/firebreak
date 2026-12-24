@@ -32,6 +32,13 @@ export function formatMs(ms) {
   return s ? `${m}m ${s}s` : `${m}m`;
 }
 
+/** How a finding's `kind` is written for a reader. The timeline and the investigation
+ *  panel both show it, and they were disagreeing: "Evidence" in one, "evidence" in the
+ *  other, on the same finding. */
+export const KIND_LABEL = { hypothesis: 'Hypothesis', evidence: 'Evidence', status: 'Status' };
+
+export const kindLabel = (kind) => KIND_LABEL[kind] ?? kind;
+
 export const pct = (confidence) => `${Math.round(confidence * 100)}%`;
 
 /**

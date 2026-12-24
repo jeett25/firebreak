@@ -1,6 +1,7 @@
 import { AGENT_EVENT_TYPES } from './timeline/eventTypes.js';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useAddNote } from '../api/incidents.js';
+import { dayKey, formatDayLabel } from '../lib/format.js';
 import { Button } from '../ui/Button.jsx';
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs.jsx';
 import { Textarea } from '../ui/Input.jsx';
@@ -71,8 +72,19 @@ export function Timeline({ incident, timeline, streamStatus = 'connecting', onEv
           {/* One continuous rail behind the markers, rather than a border on each row:
               a per-row border leaves a hairline gap at every boundary. */}
           <span aria-hidden className="absolute top-2 bottom-2 left-[3.5px] w-px bg-line" />
-          {shown.map((event) => (
-            <TimelineEntry key={event.id} event={event} onEvidenceClick={onEvidenceClick} />
+          {shown.map((event, i) => (
+            <Fragment key={event.id}>
+              {/* The rows show clock times, so the day has to be stated somewhere or
+                  "9:49:01 PM" is ambiguous the moment an incident crosses midnight --
+                  which this one did. */}
+              {(i === 0 || dayKey(event.createdAt) !== dayKey(shown[i - 1].createdAt)) && (
+                <li className="relative mb-2 flex items-center gap-2 pl-6 first:mt-0">
+                  <span className="meta">{formatDayLabel(event.createdAt)}</span>
+                  <span aria-hidden className="h-px flex-1 bg-line" />
+                </li>
+              )}
+              <TimelineEntry event={event} onEvidenceClick={onEvidenceClick} />
+            </Fragment>
           ))}
         </ol>
       )}

@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react';
 import { ArrowDown, RotateCcw } from 'lucide-react';
 import { useAgentRun } from '../../api/useAgentRun.js';
-import { AiStatusLabel, Button, EmptyState } from '../../ui/index.js';
+import { AiStatusLabel, Button, Disclosure, EmptyState } from '../../ui/index.js';
 import { CostMeter } from './CostMeter.jsx';
 import { Findings } from './Findings.jsx';
 import { Hypotheses } from './Hypotheses.jsx';
 import { PlanBlock } from './PlanBlock.jsx';
 import { StepTrace } from './StepTrace.jsx';
-import { AI_STATUS_NOTE, agentMeta, findingDomId } from './agentMeta.js';
+import { Verdict } from './Verdict.jsx';
+import { AI_STATUS_NOTE, agentMeta, findingDomId, formatMs } from './agentMeta.js';
 import { useStickToBottom } from './useStickToBottom.js';
 
 const HIGHLIGHT_MS = 1600;
@@ -16,10 +17,20 @@ const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /**
- * What the agents did, in the order a responder reads it: the plan, the trace, the ranked
- * causes, the evidence underneath them, and what it cost. `aiStatus` comes from the
- * incident rather than from the run, because the incident is the system of record — the
- * panel narrates Firebreak's state, it does not decide it.
+ * What the agents did -- ordered by what the reader needs, which is not the same thing at
+ * every moment.
+ *
+ * DESIGN.md §4 specified "Plan first". That is right for a run in flight: you are watching
+ * it work, and the plan is how you tell whether it is looking in the right place. It is
+ * wrong the moment the run ends, because it puts four specialists and eight tool calls
+ * between a responder and the one sentence they opened the page for. So the panel reorders
+ * itself:
+ *
+ *   live     plan, then the trace as it arrives, with the verdict forming underneath
+ *   settled  the verdict first, the trace folded away beneath it as an audit trail
+ *
+ * `aiStatus` comes from the incident rather than from the run, because the incident is the
+ * system of record -- the panel narrates Firebreak's state, it does not decide it.
  */
 export function InvestigationPanel({ incidentId, aiStatus = 'idle' }) {
   const investigated = aiStatus !== 'unavailable';
@@ -57,25 +68,92 @@ export function InvestigationPanel({ incidentId, aiStatus = 'idle' }) {
   const pending = !run.plan && run.steps.length === 0;
   const latestFinding = run.findings.at(-1);
 
+  // "Settled" is read off the run, not off the incident. The incident's `aiStatus` is
+  // written by Sevline and lags -- INC-13 still says "investigating" on a run that ended
+  // hours earlier -- whereas `connection` is derived from the run's own status, which is
+  // what decides whether more events are coming. A run parked on a human decision counts
+  // as settled: the conclusion is what to lead with either way. One with nothing concluded
+  // yet stays in live order however it is labelled.
+  const settled =
+    run.connection === 'finished' && (run.hypotheses.length > 0 || run.proposal || run.escalation);
+
+  const findingsById = new Map(run.findings.map((f) => [f.id, f]));
+  // `toolCalls` is a map keyed by call id, not a list: the reducer merges late-arriving
+  // results into the same entry, which an array could not do without a scan.
+  const toolCallCount = Object.keys(run.toolCalls).length;
+
   return (
     <div className="panel flex flex-col">
       <div className="border-b border-line p-3">
-        <PanelHeader aiStatus={aiStatus} />
+        <PanelHeader aiStatus={aiStatus} settled={settled} />
         <ConnectionNotice connection={run.connection} runId={run.runId} onRetry={run.reload} />
       </div>
 
       <div className="relative">
         <div
-          ref={scrollRef}
-          onScroll={onScroll}
-          className="max-h-[min(72vh,760px)] space-y-5 overflow-y-auto p-3"
+          ref={settled ? undefined : scrollRef}
+          onScroll={settled ? undefined : onScroll}
+          // Following the tail is a live-run behaviour. On a settled run it would scroll
+          // the verdict -- the reason the order changes at all -- off the top before the
+          // reader sees it, and there is no tail left to follow. The panel also stops
+          // capping its height: a finished investigation is a document, not a feed.
+          className={
+            settled ? 'space-y-5 p-3' : 'max-h-[min(72vh,760px)] space-y-5 overflow-y-auto p-3'
+          }
         >
-          <PlanBlock plan={run.plan} pending={pending} />
-          {run.steps.length > 0 && (
-            <StepTrace steps={run.steps} toolCalls={run.toolCalls} proposal={run.proposal} />
+          {settled ? (
+            <>
+              <Verdict
+                hypotheses={run.hypotheses}
+                proposal={run.proposal}
+                findingsById={findingsById}
+                escalation={run.escalation}
+                onJump={jumpToFinding}
+              />
+              <Hypotheses
+                hypotheses={run.hypotheses}
+                findings={run.findings}
+                onJump={jumpToFinding}
+                heading={
+                  run.hypotheses.length > 1 ? 'Other causes considered' : 'Causes considered'
+                }
+                skipFirst={run.hypotheses.length > 1}
+              />
+              <Findings findings={run.findings} highlightId={highlightId} />
+              <Disclosure
+                title="How Firebreak investigated"
+                summary={`${run.steps.length} ${
+                  run.steps.length === 1 ? 'step' : 'steps'
+                } · ${toolCallCount} ${
+                  toolCallCount === 1 ? 'tool call' : 'tool calls'
+                } · ${formatMs(run.cost.wallMs)}`}
+              >
+                <div className="space-y-5">
+                  <PlanBlock plan={run.plan} pending={pending} />
+                  {run.steps.length > 0 && (
+                    <StepTrace
+                      steps={run.steps}
+                      toolCalls={run.toolCalls}
+                      proposal={run.proposal}
+                    />
+                  )}
+                </div>
+              </Disclosure>
+            </>
+          ) : (
+            <>
+              <PlanBlock plan={run.plan} pending={pending} />
+              {run.steps.length > 0 && (
+                <StepTrace steps={run.steps} toolCalls={run.toolCalls} proposal={run.proposal} />
+              )}
+              <Hypotheses
+                hypotheses={run.hypotheses}
+                findings={run.findings}
+                onJump={jumpToFinding}
+              />
+              <Findings findings={run.findings} highlightId={highlightId} />
+            </>
           )}
-          <Hypotheses hypotheses={run.hypotheses} findings={run.findings} onJump={jumpToFinding} />
-          <Findings findings={run.findings} highlightId={highlightId} />
           <CostMeter cost={run.cost} />
         </div>
 
@@ -87,7 +165,7 @@ export function InvestigationPanel({ incidentId, aiStatus = 'idle' }) {
             : ''}
         </p>
 
-        {!pinned && (
+        {!settled && !pinned && (
           <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
             <Button
               variant="secondary"
@@ -105,7 +183,15 @@ export function InvestigationPanel({ incidentId, aiStatus = 'idle' }) {
   );
 }
 
-function PanelHeader({ aiStatus }) {
+function PanelHeader({ aiStatus, settled = false }) {
+  // The incident's `aiStatus` is Sevline's, and it lags: INC-13 still reads
+  // "investigating" over a run that ended hours ago, so the panel was promising steps
+  // that will never arrive. When the run itself says it is over, say that instead.
+  const note =
+    settled && ['idle', 'investigating', 'executing'].includes(aiStatus)
+      ? AI_STATUS_NOTE.done
+      : (AI_STATUS_NOTE[aiStatus] ?? AI_STATUS_NOTE.idle);
+
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
@@ -115,7 +201,7 @@ function PanelHeader({ aiStatus }) {
         </span>
         <AiStatusLabel status={aiStatus} className="ml-auto" />
       </div>
-      <p className="text-xs text-muted">{AI_STATUS_NOTE[aiStatus] ?? AI_STATUS_NOTE.idle}</p>
+      <p className="text-xs text-muted">{note}</p>
     </div>
   );
 }

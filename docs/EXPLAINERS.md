@@ -823,3 +823,57 @@ corpus knows nothing about, it searches twice and returns **zero findings** with
 document -- confidently summarising an empty retrieval. The Commander weighs a specialist's summary
 as evidence, so a fluent paragraph assembled from irrelevant passages is worse than silence. That is
 why the report prompt's strongest instruction is about when to return nothing.
+
+## 42. One component for every timestamp
+**What it does:** `Time` renders an instant as relative ("11h ago"), clock ("3:23 AM"), seconds or
+date, always in the reader's zone, always with the exact local *and* UTC value in the tooltip.
+`RichText` does the same job inside a paragraph: it finds full ISO-8601 instants in model-written
+prose and swaps each for a local clock time.
+**How it works:** `Time` is a real `<time dateTime=…>` element, so the machine-readable value stays
+in the DOM while the human-readable one is on screen. `RichText` splits the string on a freshly
+built regex -- a function, not a shared constant, because a global regex carries `lastIndex`
+between calls and silently skips every other match -- and renders the non-matching parts as plain
+text, never as markup.
+**Why it exists:** DESIGN.md §5 had specified this since Session 3 and nothing implemented it. The
+incident page was showing `2026-12-23T21:50:19.331051+00:00` in a sentence and
+`Dec 24, 2026, 3:23:19 AM` in a stat.
+**Where:** `apps/sevline-web/src/ui/Time.jsx`, `lib/format.js`.
+**See it working:** INC-13's alert line reads "[FIRING] ServiceHighLatency at 3:20:19 AM"; hover it
+for the UTC value. The stored description is unchanged.
+**The limit worth knowing:** a bare "21:42 UTC" has no date, so it cannot be converted without
+guessing a day -- and an incident that crosses midnight would be guessed wrong. The fix is upstream:
+the specialist prompt now requires full ISO instants, so new runs are convertible and old prose is
+left honest rather than mangled.
+
+## 43. The panel reorders itself when the run ends
+**What it does:** while a run streams, the investigation panel leads with the plan and the trace.
+Once the run settles it leads with a verdict card -- most likely cause, confidence, the evidence
+behind it, and the proposed fix with its blast radius and undo plan -- and folds the whole trace
+away under "How Firebreak investigated".
+**How it works:** `settled` is read from the run's own status (via the stream's `connection`), not
+from the incident's `aiStatus`, which is Sevline's and lags: INC-13 still reads "investigating" over
+a run that ended hours earlier. Sticking to the bottom and the height cap are also disabled when
+settled -- following the tail would scroll the verdict off the top, and a finished investigation is
+a document, not a feed.
+**Why it departs from the spec:** DESIGN.md §4 said "Plan first". That is right for a run you are
+watching and wrong the moment it ends, because it puts four specialists and eight tool calls between
+a responder and the sentence they opened the page for.
+**Where:** `apps/sevline-web/src/components/agent/{InvestigationPanel,Verdict}.jsx`.
+**See it working:** open INC-13's Investigation tab: the first thing on screen is
+"productCatalogLockContention feature flag enabled… 78% high", then why, then
+`disable_flag(flag=productCatalogLockContention)` at Tier 2.
+**Interview angle:** *Whose order should a trace be shown in?* The machine's order is the honest
+one and the wrong one. An agent UI that only ever replays the agent's own sequence makes every
+reader re-derive the conclusion the agent already reached.
+
+## 44. Showing the rows, not the shape
+**What it does:** a tool call whose result is a table now shows up to five real rows with a
+"+N more rows not shown" line, instead of the column names and a count.
+**How it works:** the shaper sends `rows` alongside `columns` and `rowCount`, each cell stringified
+and truncated to 60 characters; the renderer falls back to the old chips view when a stored result
+has no rows, so runs recorded before the change still display.
+**Why it changed:** the original guard was against dumping fifty trace ids into a preview, which is
+right -- but it turned "three services are on fire" into the word "3". Which three *is* the answer.
+**Where:** `apps/firebreak/src/firebreak/tools/shape.py`, `components/agent/ResultPreview.jsx`.
+**See it working:** expand the `alerts` call under How Firebreak investigated: the firing alerts are
+listed by service, their `active_since` values rendered in local time by `RichText`.

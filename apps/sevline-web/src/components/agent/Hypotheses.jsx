@@ -1,4 +1,5 @@
 import { CircleCheck } from 'lucide-react';
+import { RichText } from '../../ui/index.js';
 import { confidenceTone, pct } from './agentMeta.js';
 
 /**
@@ -35,10 +36,15 @@ function EvidenceChip({ findingId, finding, onJump }) {
       type="button"
       onClick={() => onJump(findingId)}
       aria-label={`Jump to finding: ${label}`}
-      className="mono max-w-full truncate rounded-sm border border-line bg-raised px-1.5 py-px text-2xs text-muted transition-colors duration-(--duration-fast) ease-(--ease-out) hover:border-line-strong hover:text-ink"
-      title={label}
+      // The chip used to render `findingId`, which is a database key: a responder at 2am
+      // was handed `f-change-flag-turned-on` and left to do the join by eye. The id is
+      // still the identity and still in the tooltip; the label is now the claim.
+      className={`max-w-[18rem] truncate rounded-sm border border-line bg-raised px-1.5 py-px text-2xs transition-colors duration-(--duration-fast) ease-(--ease-out) hover:border-line-strong hover:text-ink ${
+        finding ? 'text-muted' : 'mono text-subtle'
+      }`}
+      title={finding ? `${label}\n${findingId}` : findingId}
     >
-      {findingId}
+      {label}
     </button>
   );
 }
@@ -58,7 +64,7 @@ function Hypothesis({ hypothesis, rank, findingsById, onJump }) {
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-start justify-between gap-2">
             <p className={`text-sm ${selected ? 'font-medium text-ink' : 'text-muted'}`}>
-              {hypothesis.cause}
+              <RichText>{hypothesis.cause}</RichText>
             </p>
             {selected && (
               <span className="inline-flex shrink-0 items-center gap-1 text-2xs text-accent">
@@ -76,7 +82,7 @@ function Hypothesis({ hypothesis, rank, findingsById, onJump }) {
           </div>
 
           <p className={`text-xs ${ruledOut ? 'text-subtle' : 'text-muted'}`}>
-            {hypothesis.reasoning}
+            <RichText>{hypothesis.reasoning}</RichText>
           </p>
 
           {hypothesis.evidenceIds?.length > 0 && (
@@ -93,26 +99,39 @@ function Hypothesis({ hypothesis, rank, findingsById, onJump }) {
   );
 }
 
-export function Hypotheses({ hypotheses, findings, onJump }) {
+/**
+ * `skipFirst` drops the leading hypothesis from the list: on a settled run the Verdict
+ * above has already stated it in full, and repeating it immediately underneath reads as a
+ * rendering bug. The ranks still count from 1 so the numbering matches the real ranking.
+ */
+export function Hypotheses({
+  hypotheses,
+  findings,
+  onJump,
+  heading = 'Hypotheses',
+  skipFirst = false,
+}) {
   if (hypotheses.length === 0) return null;
   const findingsById = Object.fromEntries(findings.map((f) => [f.id, f]));
   const consideredCount = hypotheses.length - 1;
+  const shown = skipFirst ? hypotheses.slice(1) : hypotheses;
+  if (shown.length === 0) return null;
 
   return (
-    <section aria-label="Hypotheses" className="space-y-2">
-      <h3 className="meta">Hypotheses</h3>
+    <section aria-label={heading} className="space-y-2">
+      <h3 className="meta">{heading}</h3>
       <ol className="space-y-2">
-        {hypotheses.map((h, i) => (
+        {shown.map((h, i) => (
           <Hypothesis
             key={h.id}
             hypothesis={h}
-            rank={i}
+            rank={skipFirst ? i + 1 : i}
             findingsById={findingsById}
             onJump={onJump}
           />
         ))}
       </ol>
-      {consideredCount > 0 && (
+      {consideredCount > 0 && !skipFirst && (
         // The ruled-out causes are why the top one is credible, so the panel says out
         // loud that they were scored rather than skipped.
         <p className="text-2xs text-subtle">

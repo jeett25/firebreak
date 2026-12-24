@@ -1,7 +1,7 @@
 import { PENDING_ACTION_STATUSES } from '@sevline/shared/action.js';
 import { AlertTriangle, RotateCw } from 'lucide-react';
 import { useIncidentActions } from '../../api/actions.js';
-import { Button, EmptyState, Skeleton } from '../../ui/index.js';
+import { Button, Skeleton } from '../../ui/index.js';
 import { ApprovalCard } from './ApprovalCard.jsx';
 
 const isPendingAction = (action) => PENDING_ACTION_STATUSES.includes(action.status);
@@ -57,15 +57,14 @@ export function ApprovalList({ incident, onEvidenceClick, className }) {
   }
 
   const actions = query.data ?? [];
-  if (actions.length === 0) {
-    return (
-      <EmptyState
-        className={className}
-        title="Firebreak has not proposed a fix on this incident."
-        hint="A proposal appears here when an investigation reaches one, with its blast radius and undo plan."
-      />
-    );
-  }
+  // Nothing to approve renders nothing. This block sits at the top of the main column,
+  // above the incident's own description, and a full empty state there spent the best
+  // space on the page announcing a non-event -- the centred-empty-space tell DESIGN.md §1
+  // calls out. It also read as a contradiction: it said "has not proposed a fix" while
+  // the investigation below showed a proposal, because a run's proposal only becomes a
+  // Sevline action once the approval flow exists. The Verdict card states the real
+  // position either way, so silence here is both tidier and more honest.
+  if (actions.length === 0) return null;
 
   const ordered = [
     ...actions.filter(isPendingAction),

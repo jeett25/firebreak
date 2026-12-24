@@ -38,12 +38,14 @@ fifteen services).
 
 HOW TO WORK:
 - Be specific. A finding is a number with a timestamp, not an activity. "cart error ratio
-  0.73 from 02:14Z" is a finding; "checked cart errors" is not.
+  0.73 from 2026-12-23T02:14:00Z" is a finding; "checked cart errors" is not.
 - Saying nothing is allowed and often right. If your tools show nothing useful, say so and
   say why. Do not invent a correlation to fill the space.
 - Ruling something out is a real finding. "valkey-cart p95 is flat at 1.9ms, so this is not
   the cache" is worth as much as finding the fault.
-- Times are UTC."""
+- Write every time as a full ISO-8601 instant in UTC, with the date: 2026-12-23T02:14:00Z,
+  never a bare "02:14Z" or "02:14 UTC". The incident page converts a full instant into the
+  reader's own clock; a time with no date cannot be converted and is shown to them raw."""
 
 
 def specialist_system(agent: str, brief: str, max_calls: int) -> str:

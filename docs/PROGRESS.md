@@ -179,6 +179,16 @@ _(anything found but not fixed, with the session it belongs to)_
   the handler must call `Command(resume=...)`.
 - **Session 8:** nothing expires an ActionRequest yet. `expired` is in the state machine but no
   job moves a stale `proposed` action into it.
+- **Session 8:** the Verdict card states a proposed action but cannot act on it. Approve/reject,
+  the Tier 2 confirmation and the 409 conflict path all arrive with the approval flow; until then
+  the card says "Firebreak proposed this and stopped" rather than offering a button that lies.
+- **UI, any session:** agent prose written before 2026-12-24 contains bare times (`21:42 UTC`,
+  `21:49:01Z`) that `RichText` cannot convert, because a time with no date cannot be placed on a
+  day. The specialist prompt now requires full ISO instants, so this fades as runs are replaced.
+  Old text is left as written rather than guessed at.
+- **UI, any session:** `aiStatus` on the incident lags the run -- INC-13 reads "investigating" over
+  a run that finished. The panel now works around it by reading the run's own status, but the
+  underlying staleness belongs to whatever writes `aiStatus`.
 - **Sessions 5 to 10:** the lab fits in Docker's 3.8 GB with about 0.8 GB to spare, but it makes the
   8 GB Mac slow. Run it only when needed and `make down` afterwards. There is no spare room for the
   MCP servers and agents to be memory-hungry.
@@ -692,3 +702,68 @@ _(newest at the bottom; format below)_
 - **Next:** Session 8 (HITL + remediation over A2A). It is the first session where an agent's
   proposal can actually change the target system, so the approval path and the action catalog's
   policy check are the whole of it.
+
+### Session 7.5: UI pass on the incident page, 2026-12-24
+Not a planned session: requested after the first visual review of Sessions 4/6/7 together, which
+was also the first time anyone had actually looked at the incident page with real agent output in
+it. Three complaints -- unreadable timestamps everywhere, a Timeline tab that "looks very weird",
+and a poor expanded step in the Investigation tab -- plus "think like a user trying to find the
+issue".
+
+**What was done**
+- **Timestamps.** New `ui/Time.jsx` (`Time`, `RichText`) and new helpers in `lib/format.js`
+  (`formatElapsed`, `formatClock`, `formatClockSeconds`, `formatDayLabel`, `dayKey`, `timeTooltip`,
+  `isoMatcher`). Applied to the header, the timeline, finding cards, hypotheses, table cells and
+  the incident description. Stored values are untouched.
+- **`formatDuration` carry bug.** `Math.round(59.6)` produced `10h 60m`; it now carries, including
+  23h 59.8m into `1d`. This was on screen in the Timeline tab.
+- **Timeline tab.** The headline of a finding row is now the finding's own title -- it was
+  "change reported a finding", repeated seven times with the raw agent key, while the actual claim
+  sat in a card below. Day separators added; rows show clock time with relative + UTC in the
+  tooltip. `FindingBody` no longer repeats the title and closes with a provenance footer
+  (agent · kind · confidence) instead of opening with one. Citations are labelled "Sources".
+- **Investigation tab.** New `Verdict` card: most likely cause, confidence, "Because" (the cited
+  findings by *title*, click to jump), and the proposed fix with tier, rationale, blast radius and
+  undo plan. The panel is adaptive -- plan-and-trace while live, verdict-first once settled, with
+  the whole trace folded into a new `ui/Disclosure.jsx`. Auto-scroll and the height cap are
+  disabled when settled, or the verdict scrolls off the top.
+- **Evidence chips** render the finding's title, not `f-change-flag-turned-on`. The component
+  already had the title and was using it only for the tooltip.
+- **Finding cards** lead with the claim; agent, kind and confidence moved to a footer; the raw id
+  is a tooltip rather than a visible line. One `kindLabel` now shared by both tabs, which had been
+  disagreeing ("Evidence" vs "evidence") on the same finding.
+- **Table tool results** carry up to 5 rows (`shape.py`: `MAX_ROWS`, `MAX_CELL_CHARS`, `_cell`) and
+  render as a real table with a truncation line. Old runs fall back to the chips view.
+- **Metric previews** no longer use scientific notation below 1e9: a p95 of 15000 ms was rendering
+  as `1.50e+4`.
+- **Empty approval block** removed: it announced a non-event above the incident description and
+  contradicted the investigation panel.
+- **Specialist prompt** now requires full ISO-8601 instants so future prose is convertible.
+
+**A correction worth recording.** The `WALL CLOCK 618m 57s` in the review screenshots was not a
+bug: a `UPDATE runs SET finished_at = now()` I ran during Session 7 cleanup stamped 7 of 33 runs
+with a single identical finish time, ~10h after they started. Repaired from each run's last event
+(`finished_at = max(run_events.at)` where the gap exceeded two minutes); INC-13 now reads 7m 44s.
+The code was always correct.
+
+**Files touched:** `apps/sevline-web/src/ui/{Time,Disclosure,index}.{jsx,js}`,
+`src/lib/format.js`, `src/pages/IncidentPage.jsx`, `src/components/Timeline.jsx`,
+`src/components/timeline/{TimelineEntry,FindingBody}.jsx`,
+`src/components/incident/IncidentHeader.jsx`, `src/components/approval/ApprovalList.jsx`,
+`src/components/agent/{Verdict,InvestigationPanel,Findings,Hypotheses,ResultPreview,agentMeta}.{jsx,js}`,
+`apps/firebreak/src/firebreak/tools/shape.py`, `apps/firebreak/src/firebreak/agents/prompts.py`.
+
+**How to see it:** `make up`, open `http://localhost`, sign in as `priya@sevline.dev` /
+`sevline-demo`, open INC-13. Investigation tab leads with the verdict; Timeline tab has day
+separators and finding-led rows. `make down` to stop.
+
+**Verified:** ESLint and ruff clean; client build 22.7 KB gzipped for the incident chunk (budget
+200 KB initial); format helpers unit-checked including the carry cases; shaper checked against a
+real alerts payload; the table renderer checked against a temporary row-bearing event which was
+then deleted (confirmed 0 remaining). Screenshots taken through headless Chrome, since the browser
+extension is not connected.
+
+**Left undone:** no new agent run was triggered to see rows arrive through the live path -- the
+commander model had 7 requests left on the day's quota against ~15-21 needed for a run, and a
+half-finished run would have proved nothing. The shaper and the renderer were each verified
+directly instead. Old prose keeps its bare `21:42 UTC` times by design.

@@ -1,5 +1,5 @@
-import { Badge } from '../../ui/index.js';
-import { agentMeta, confidenceTone, findingDomId, pct } from './agentMeta.js';
+import { RichText } from '../../ui/index.js';
+import { agentMeta, confidenceTone, findingDomId, kindLabel, pct } from './agentMeta.js';
 
 /**
  * Findings are the evidence the hypotheses point at, so each one carries a stable DOM id:
@@ -17,17 +17,32 @@ function Finding({ finding, highlighted }) {
       className="scroll-mt-10 rounded-[var(--radius-control)] border border-line bg-raised/40 p-2.5 transition-colors duration-(--duration-base) ease-(--ease-out) data-[highlight]:border-accent data-[highlight]:bg-accent-soft"
       style={{ animation: 'slide-up-in var(--duration-base) var(--ease-out)' }}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <Icon className="size-4 shrink-0 text-subtle" strokeWidth={1.5} aria-hidden />
-        <span className="text-sm font-medium text-ink">{agentLabel}</span>
-        <Badge>{finding.kind}</Badge>
-        <span className={`mono ml-auto text-2xs ${tone.text}`}>
-          {pct(finding.confidence)} <span className="text-subtle">confidence</span>
+      {/* The claim leads. The agent name and the kind used to sit on the first line in
+          full-size type, which made every card open with "Change" -- true, and not the
+          thing being claimed. They are provenance, so they read as provenance. */}
+      <p className="text-sm leading-snug text-ink">
+        <RichText>{finding.title}</RichText>
+      </p>
+
+      {finding.body && (
+        <p className="mt-1 text-xs leading-relaxed text-muted">
+          <RichText>{finding.body}</RichText>
+        </p>
+      )}
+
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line/60 pt-1.5">
+        <Icon className="size-3.5 shrink-0 text-subtle" strokeWidth={1.5} aria-hidden />
+        <span className="mono text-2xs text-subtle">{agentLabel}</span>
+        <span className="mono text-2xs text-subtle" aria-hidden>
+          ·
+        </span>
+        <span className="mono text-2xs text-subtle">{kindLabel(finding.kind)}</span>
+        {/* The id is the identity the evidence chips link on, so it stays reachable and
+            copyable -- as a tooltip on the confidence, not as a line of visible noise. */}
+        <span className={`mono ml-auto text-2xs ${tone.text}`} title={finding.id}>
+          {pct(finding.confidence)} <span className="text-subtle">{tone.word}</span>
         </span>
       </div>
-      <p className="mt-1.5 text-sm text-ink">{finding.title}</p>
-      <p className="mt-0.5 text-xs text-muted">{finding.body}</p>
-      <p className="mono mt-1 text-2xs text-subtle">{finding.id}</p>
     </li>
   );
 }
@@ -36,7 +51,7 @@ export function Findings({ findings, highlightId }) {
   if (findings.length === 0) return null;
   return (
     <section aria-label="Findings" className="space-y-2">
-      <h3 className="meta">Findings</h3>
+      <h3 className="meta">Evidence · {findings.length} findings</h3>
       <ul className="space-y-2">
         {findings.map((finding) => (
           <Finding key={finding.id} finding={finding} highlighted={finding.id === highlightId} />

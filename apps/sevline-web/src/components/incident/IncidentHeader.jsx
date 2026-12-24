@@ -1,8 +1,8 @@
 import { ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router';
-import { formatDuration, formatDateTimeLong, formatUtc } from '../../lib/format.js';
+import { formatDuration } from '../../lib/format.js';
 import { AiStatusLabel, SeverityBadge, StatusLabel } from '../../ui/Badge.jsx';
-import { Tooltip } from '../../ui/Tooltip.jsx';
+import { Time } from '../../ui/Time.jsx';
 import { StatusStrip } from '../StatusStrip.jsx';
 import { useNow } from './useNow.js';
 
@@ -55,22 +55,10 @@ export function IncidentHeader({ incident, timeline, actions }) {
           </span>
         </Stat>
         <Stat label="Opened">
-          <Tooltip
-            content={
-              <span className="grid gap-0.5">
-                <span>{formatDateTimeLong(incident.createdAt)}</span>
-                <span className="mono text-subtle">{formatUtc(incident.createdAt)}</span>
-              </span>
-            }
-          >
-            <time
-              dateTime={incident.createdAt}
-              tabIndex={0}
-              className="mono cursor-default text-ink"
-            >
-              {formatDateTimeLong(incident.createdAt)}
-            </time>
-          </Tooltip>
+          {/* Was the full `dateStyle: medium, timeStyle: medium` string -- "Dec 24, 2026,
+              3:23:19 AM" -- seven fields of which the year and the seconds were noise
+              beside an "open for" counter. The precise value is one hover away. */}
+          <Time value={incident.createdAt} variant="date" className="mono text-ink" />
         </Stat>
         <Stat label="Firebreak">
           <AiStatusLabel status={incident.aiStatus} />

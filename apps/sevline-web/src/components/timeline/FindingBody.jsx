@@ -1,6 +1,5 @@
-import { Badge } from '../../ui/Badge.jsx';
-
-const KIND_LABEL = { hypothesis: 'Hypothesis', evidence: 'Evidence', status: 'Status' };
+import { RichText } from '../../ui/Time.jsx';
+import { agentMeta, confidenceTone, kindLabel } from '../agent/agentMeta.js';
 
 /**
  * An `agent_finding` event's structured payload. The finding's own id is put on the DOM
@@ -8,6 +7,8 @@ const KIND_LABEL = { hypothesis: 'Hypothesis', evidence: 'Evidence', status: 'St
  */
 export function FindingBody({ finding, onEvidenceClick }) {
   const confidence = typeof finding.confidence === 'number' ? finding.confidence : null;
+  const { label: agentLabel, icon: Icon } = agentMeta(finding.agent);
+  const tone = confidenceTone(confidence ?? 0);
 
   return (
     <div
@@ -16,29 +17,13 @@ export function FindingBody({ finding, onEvidenceClick }) {
       // the sticky top bar.
       className="mt-1.5 scroll-mt-20 rounded-[var(--radius-control)] border border-line bg-surface/60 p-2.5"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge className="border-accent/30 text-accent/80">
-          {KIND_LABEL[finding.kind] ?? finding.kind}
-        </Badge>
-        <span className="mono text-xs text-subtle">{finding.agent}</span>
-        {confidence !== null && (
-          // Confidence is given as text as well as a bar: colour and width are never the
-          // only signal (DESIGN.md §5).
-          <span className="ml-auto flex items-center gap-1.5">
-            <span className="mono text-xs text-muted">{Math.round(confidence * 100)}%</span>
-            <span aria-hidden className="h-1 w-12 overflow-hidden rounded-full bg-raised">
-              <span
-                className={`block h-full ${confidence >= 0.75 ? 'bg-st-resolved' : confidence >= 0.5 ? 'bg-sev3' : 'bg-sev2'}`}
-                style={{ width: `${Math.round(confidence * 100)}%` }}
-              />
-            </span>
-          </span>
-        )}
-      </div>
-
-      <p className="mt-1.5 text-sm font-medium text-ink">{finding.title}</p>
+      {/* The title is the timeline row's own headline now, so it is not repeated here.
+          What is left is the reasoning and its provenance, which is what the card is
+          actually for: the row says what was found, the card says how it is known. */}
       {finding.body && (
-        <p className="mt-1 max-w-prose text-sm whitespace-pre-wrap text-muted">{finding.body}</p>
+        <p className="max-w-prose text-sm leading-relaxed whitespace-pre-wrap text-muted">
+          <RichText>{finding.body}</RichText>
+        </p>
       )}
 
       {finding.data?.promql && <Query label="PromQL" value={finding.data.promql} />}
@@ -57,7 +42,8 @@ export function FindingBody({ finding, onEvidenceClick }) {
         />
       )}
       {Array.isArray(finding.data?.citations) && finding.data.citations.length > 0 && (
-        <ul className="mt-1.5 flex flex-wrap gap-1.5">
+        <ul className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <li className="meta">Sources</li>
           {finding.data.citations.map((citation) => (
             <li key={citation}>
               <button
@@ -71,6 +57,30 @@ export function FindingBody({ finding, onEvidenceClick }) {
           ))}
         </ul>
       )}
+
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line/60 pt-1.5">
+        <Icon className="size-3.5 shrink-0 text-subtle" strokeWidth={1.5} aria-hidden />
+        <span className="mono text-2xs text-subtle">{agentLabel}</span>
+        <span className="mono text-2xs text-subtle" aria-hidden>
+          ·
+        </span>
+        <span className="mono text-2xs text-subtle">{kindLabel(finding.kind)}</span>
+        {confidence !== null && (
+          // Confidence as a number and a bar: colour and width are never the only
+          // signal (DESIGN.md §5).
+          <span className="ml-auto flex items-center gap-1.5" title={finding.findingId}>
+            <span className={`mono text-2xs ${tone.text}`}>
+              {Math.round(confidence * 100)}% <span className="text-subtle">{tone.word}</span>
+            </span>
+            <span aria-hidden className="h-1 w-10 overflow-hidden rounded-full bg-raised">
+              <span
+                className={`block h-full ${tone.bar}`}
+                style={{ width: `${Math.max(Math.round(confidence * 100), 2)}%` }}
+              />
+            </span>
+          </span>
+        )}
+      </div>
     </div>
   );
 }

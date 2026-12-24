@@ -11,6 +11,7 @@ export {
   TierBadge,
 } from './Badge.jsx';
 export { Table, Tbody, Td, Th, Thead, Tr } from './Table.jsx';
+export { RichText, Time } from './Time.jsx';
 export { Tabs, TabsContent, TabsList, TabsTrigger } from './Tabs.jsx';
 export {
   Dialog,
@@ -23,5 +24,6 @@ export {
 export { Tooltip, TooltipProvider } from './Tooltip.jsx';
 export { ToastProvider, useToast } from './Toast.jsx';
 export { Skeleton, SkeletonRows } from './Skeleton.jsx';
+export { Disclosure } from './Disclosure.jsx';
 export { EmptyState } from './EmptyState.jsx';
 export { Kbd } from './Kbd.jsx';

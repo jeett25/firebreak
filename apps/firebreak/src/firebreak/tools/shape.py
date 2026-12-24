@@ -17,6 +17,13 @@ from typing import Any
 MAX_POINTS = 40
 MAX_LOG_LINES = 6
 MAX_COLUMNS = 6
+# Enough rows to answer "what did it find", not enough to be a data dump. Which three
+# services are alerting is the blast radius; fifty trace ids are noise. The full count
+# always travels with them, so a truncated table says so.
+MAX_ROWS = 5
+# Cells are rendered in a narrow panel, so a long one is cut here rather than by CSS --
+# the reader can open the raw result if they need the whole value.
+MAX_CELL_CHARS = 60
 
 
 def _note(payload: dict[str, Any]) -> str:
@@ -121,11 +128,30 @@ def shape_result(payload: Any) -> dict[str, Any]:
         return {
             "kind": "table",
             "columns": columns,
+            # The rows themselves, not just their shape. Sending only the column names and
+            # a count was a deliberate choice against dumping fifty trace ids -- but it
+            # meant that "3 firing alerts" arrived on screen as the word "3", when which
+            # three is the whole answer. Capped instead.
+            "rows": [[_cell(row.get(name)) for name in columns] for row in value[:MAX_ROWS]],
             "rowCount": total,
             "note": _joined(_note(payload), capped),
         }
 
     return {"kind": "json", "value": payload, "note": _note(payload)}
+
+
+def _cell(value: Any) -> str:
+    """One table cell as a short string. Never a dict or a list: those are the columns we
+    filtered out, and a stringified dict in a narrow column helps nobody."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        text = f"{value:.4g}"
+    else:
+        text = str(value)
+    return text if len(text) <= MAX_CELL_CHARS else text[: MAX_CELL_CHARS - 1] + "\u2026"
 
 
 def describe_args(args: dict[str, Any]) -> str:

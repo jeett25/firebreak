@@ -1,5 +1,7 @@
-import { STATUS_LABEL, formatDateTimeLong, formatUtc, timeAgo } from '../../lib/format.js';
+import { STATUS_LABEL, formatClockSeconds, timeAgo, timeTooltip } from '../../lib/format.js';
+import { RichText } from '../../ui/Time.jsx';
 import { Tooltip } from '../../ui/Tooltip.jsx';
+import { agentMeta } from '../agent/agentMeta.js';
 import { AGENT_EVENT_TYPES } from './eventTypes.js';
 import { FindingBody } from './FindingBody.jsx';
 
@@ -26,7 +28,11 @@ function describe(event) {
     case 'note':
       return who;
     case 'agent_finding':
-      return `${event.data?.agent ?? 'An agent'} reported a finding`;
+      // The headline is the finding's own title. This used to read "change reported a
+      // finding" for every one of them -- seven identical sentences down the page, with
+      // the actual news demoted into a card underneath. Which agent reported it is
+      // provenance and now sits with the other provenance, under the claim.
+      return event.data?.title ?? `${agentMeta(event.data?.agent).label} reported a finding`;
     case 'action_proposed':
       return `${who} proposed ${action ?? 'an action'}`;
     case 'action_approved':
@@ -47,6 +53,8 @@ function describe(event) {
       return `${who} accepted the draft for editing`;
     case 'ai_escalated':
       return `${who} escalated to a human`;
+    case 'agent_run_started':
+      return 'Firebreak started investigating';
     default:
       return who;
   }
@@ -89,8 +97,8 @@ export function TimelineEntry({ event, onEvidenceClick }) {
 
       <div className="min-w-0">
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          <span className={event.type === 'note' ? 'font-medium text-ink' : 'text-ink'}>
-            {describe(event)}
+          <span className={event.type === 'note' || finding ? 'font-medium text-ink' : 'text-ink'}>
+            <RichText>{describe(event)}</RichText>
           </span>
           {/* The agent's work is marked, not decorated: a small quiet label, the same
               visual language as a person's row (DESIGN.md §2). */}
@@ -99,20 +107,27 @@ export function TimelineEntry({ event, onEvidenceClick }) {
               Firebreak
             </span>
           )}
+          {/* DESIGN.md §5 makes relative time the primary form, and for a header or a
+              list that is right. In the timeline it is not: seven rows all reading
+              "11h ago" neither order themselves against each other nor line up with the
+              latency graph someone has open beside them. So the clock leads here and the
+              relative form moves into the tooltip, where the UTC value already was. */}
           <Tooltip
             content={
               <span className="grid gap-0.5">
-                <span>{formatDateTimeLong(event.createdAt)}</span>
-                <span className="mono text-subtle">{formatUtc(event.createdAt)}</span>
+                <span>{timeAgo(event.createdAt)}</span>
+                <span className="mono text-subtle whitespace-pre-line">
+                  {timeTooltip(event.createdAt)}
+                </span>
               </span>
             }
           >
             <time
               dateTime={event.createdAt}
               tabIndex={0}
-              className="mono cursor-default text-xs text-subtle"
+              className="mono cursor-default text-xs text-subtle tabular-nums"
             >
-              {timeAgo(event.createdAt)}
+              {formatClockSeconds(event.createdAt)}
             </time>
           </Tooltip>
         </p>

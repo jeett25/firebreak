@@ -1,5 +1,21 @@
-const fmtNumber = (n) =>
-  Math.abs(n) >= 1000 || (n !== 0 && Math.abs(n) < 0.001) ? n.toExponential(2) : String(n);
+import { RichText } from '../../ui/index.js';
+
+/**
+ * A metric value as a person would write it.
+ *
+ * This used to switch to exponential at 1000, which turned a p95 of 15000 ms -- the whole
+ * point of the incident -- into "1.50e+4". Latencies, request counts and byte totals all
+ * live above 1000, so that was the common case, not the edge. Grouping separators scan far
+ * better, and exponential is kept for the genuinely unreadable ends of the range.
+ */
+const fmtNumber = (n) => {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return String(n);
+  const abs = Math.abs(n);
+  if (abs !== 0 && (abs >= 1e9 || abs < 1e-4)) return n.toExponential(2);
+  // Enough precision to tell 0.0376 from 0.0348, without printing float noise on 15000.
+  const decimals = abs >= 100 ? 0 : abs >= 1 ? 2 : 4;
+  return n.toLocaleString(undefined, { maximumFractionDigits: decimals });
+};
 
 /**
  * A bar strip rather than a line: nine points at 2m resolution is too few for a line to
@@ -75,20 +91,72 @@ function Scalar({ result }) {
   );
 }
 
-// The stream sends a table's shape and row count, not its rows: fifty trace ids are not a
-// preview. The columns are what tells the reader whether the right query ran.
-function TableShape({ result }) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {result.columns.map((c) => (
-        <span
-          key={c}
-          className="mono rounded-sm border border-line bg-sunken px-1.5 py-px text-2xs text-muted"
-        >
-          {c}
+/**
+ * The rows, not just the shape.
+ *
+ * This used to render the column names and the word "3" -- a deliberate guard against
+ * dumping fifty trace ids, which turned "three services are on fire" into a number. The
+ * cap now lives in the shaper, so the rows that arrive are already the ones worth reading
+ * and the count tells you when there were more.
+ */
+function TableResult({ result }) {
+  const { columns, rows = [], rowCount } = result;
+  const hidden = Math.max(0, (rowCount ?? rows.length) - rows.length);
+
+  if (rows.length === 0) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {columns.map((c) => (
+          <span
+            key={c}
+            className="mono rounded-sm border border-line bg-sunken px-1.5 py-px text-2xs text-muted"
+          >
+            {c}
+          </span>
+        ))}
+        <span className="mono text-2xs text-subtle">
+          {rowCount === 0 ? 'no rows' : `${rowCount} rows`}
         </span>
-      ))}
-      <span className="mono text-2xs text-subtle">{result.rowCount} rows</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto rounded-[var(--radius-control)] border border-line">
+      <table className="w-full border-collapse text-left">
+        <thead>
+          <tr className="border-b border-line bg-sunken/60">
+            {columns.map((c) => (
+              <th
+                key={c}
+                scope="col"
+                className="mono px-2 py-1 text-2xs font-normal whitespace-nowrap text-subtle"
+              >
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={i} className="border-b border-line/60 last:border-0">
+              {row.map((cell, j) => (
+                <td
+                  key={j}
+                  className="mono px-2 py-1 text-2xs whitespace-nowrap text-ink tabular-nums"
+                >
+                  <RichText>{String(cell ?? '')}</RichText>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {hidden > 0 && (
+        <p className="mono border-t border-line px-2 py-1 text-2xs text-subtle">
+          +{hidden} more {hidden === 1 ? 'row' : 'rows'} not shown
+        </p>
+      )}
     </div>
   );
 }
@@ -137,7 +205,7 @@ function Citations({ result }) {
 const SHAPES = {
   series: Series,
   scalar: Scalar,
-  table: TableShape,
+  table: TableResult,
   logs: Logs,
   json: Json,
   citations: Citations,

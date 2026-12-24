@@ -1,3 +1,4 @@
+import { RichText } from '../ui/index.js';
 import { can } from '@sevline/shared/roles.js';
 import { useCallback, useState } from 'react';
 import { useParams } from 'react-router';
@@ -68,9 +69,9 @@ export function IncidentPage() {
       {/* The approval card sits at the top of the main column, not inside the
           investigation panel as DESIGN.md §4 sketches it. It is the one thing on this
           page that blocks on a person, and a rail is where things go to be ignored. */}
-      <div className="mb-5">
-        <ApprovalList incident={incident} onEvidenceClick={scrollToFinding} />
-      </div>
+      {/* The margin lives on the list, not on a wrapper: with no action to show the
+          component renders nothing, and a wrapper would leave its gap behind. */}
+      <ApprovalList incident={incident} onEvidenceClick={scrollToFinding} className="mb-5" />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid min-w-0 content-start gap-5">
@@ -78,8 +79,12 @@ export function IncidentPage() {
             <EditIncident incident={incident} onDone={() => setEditing(false)} />
           ) : (
             incident.description && (
+              // The alert payload Firebreak writes here keeps full ISO instants, which is
+              // right for a stored record and unreadable in a sentence. RichText converts
+              // each one to the reader's clock and keeps the exact value in the tooltip,
+              // so the data stays precise and the page stays legible.
               <p className="max-w-prose text-sm whitespace-pre-wrap text-ink/85">
-                {incident.description}
+                <RichText>{incident.description}</RichText>
               </p>
             )
           )}
