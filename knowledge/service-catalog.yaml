@@ -1,0 +1,190 @@
+# Service catalog for the lab (the OpenTelemetry Demo shop).
+#
+# Two consumers, which is why it is YAML and not prose:
+#   * the RAG ingest chunks it like any other document, so an agent can retrieve "who owns cart";
+#   * `rag/graph.py` reads `depends_on` directly, so dependency expansion still works when Jaeger
+#     is down. Jaeger's observed graph is preferred when it is up, because it reflects what is
+#     actually calling what; this file is the fallback and the source of the non-topological
+#     facts (owners, SLOs, injectable faults).
+#
+# `depends_on` was derived from the demo's own compose file (the *_ADDR variables each service is
+# given), not written from memory. Thresholds match infra/prometheus/rules/services.yml.
+
+meta:
+  environment: lab
+  alert_thresholds:
+    error_rate: "> 5% of server spans over 2m, firing for 1m, severity critical"
+    latency_p95: "> 5000 ms over 2m, firing for 5m, severity warning"
+  alerting_services: [ad, cart, checkout, frontend, payment, product-catalog, recommendation, shipping]
+  note: >-
+    Only the services in `alerting_services` have alert rules. A fault in a service outside that
+    list (payment's dependencies, valkey, kafka) surfaces as an alert on a service that calls it,
+    which is the usual reason the alerting service is not the broken one.
+
+services:
+  frontend:
+    owner: web-team
+    language: typescript
+    role: The shop UI and its API routes. Every user request enters here.
+    depends_on: [ad, cart, checkout, currency, product-catalog, recommendation, shipping]
+    slo:
+      availability: 99.5%
+      latency_p95_ms: 5000
+    key_metrics:
+      - 'sum by (service_name) (rate(traces_span_metrics_calls_total{service_name="frontend", status_code="STATUS_CODE_ERROR"}[2m]))'
+      - 'histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{service_name="frontend"}[2m])))'
+    faults: [imageSlowLoad, webInteractionSlowdown, loadGeneratorFloodHomepage]
+    notes: >-
+      Fans out to seven services, so it is the service most likely to alert for somebody else's
+      fault. An error rate here with no matching fault in frontend itself almost always means one
+      of its dependencies is failing; check those before looking at frontend's own code.
+
+  cart:
+    owner: checkout-team
+    language: dotnet
+    role: Holds the shopping cart. Backed by Valkey.
+    depends_on: [valkey]
+    slo:
+      availability: 99.9%
+      latency_p95_ms: 1000
+    key_metrics:
+      - 'sum by (service_name) (rate(traces_span_metrics_calls_total{service_name="cart", status_code="STATUS_CODE_ERROR"}[2m]))'
+    faults: [cartFailure, cartMetricCardinalityOverflow, valkeyMemoryPressure]
+    notes: >-
+      `cartFailure` is a percentage flag, so a partial value (25%, 50%) produces an error rate that
+      sits above the 5% threshold without the service being wholly down.
+
+  checkout:
+    owner: checkout-team
+    language: go
+    role: Places orders. Orchestrates payment, shipping, email and cart.
+    depends_on: [cart, currency, email, payment, product-catalog, shipping]
+    slo:
+      availability: 99.9%
+      latency_p95_ms: 3000
+    key_metrics:
+      - 'sum by (service_name) (rate(traces_span_metrics_calls_total{service_name="checkout", status_code="STATUS_CODE_ERROR"}[2m]))'
+    faults: []
+    notes: >-
+      Has no fault flag of its own. Every error-rate alert on checkout therefore comes from a
+      dependency — most often payment. Start with the downstream services, not with checkout.
+
+  payment:
+    owner: payments-team
+    language: javascript
+    role: Charges the card. Called only by checkout.
+    depends_on: []
+    slo:
+      availability: 99.95%
+      latency_p95_ms: 1000
+    key_metrics:
+      - 'sum by (service_name) (rate(traces_span_metrics_calls_total{service_name="payment", status_code="STATUS_CODE_ERROR"}[2m]))'
+    faults: [paymentFailure, paymentUnreachable]
+    notes: >-
+      `paymentUnreachable` makes checkout's calls fail without payment itself reporting errors,
+      because the connection never arrives. Expect the alert on checkout and the cause here.
+
+  product-catalog:
+    owner: catalog-team
+    language: go
+    role: Product data. Read by frontend, checkout and recommendation.
+    depends_on: []
+    slo:
+      availability: 99.9%
+      latency_p95_ms: 500
+    key_metrics:
+      - 'histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{service_name="product-catalog"}[2m])))'
+    faults: [productCatalogFailure, productCatalogLockContention]
+    notes: >-
+      Three services read it, so a fault here fans out widely: expect simultaneous alerts on
+      frontend, checkout and recommendation. `productCatalogLockContention` raises p95 into the
+      tens of seconds while the error rate stays low at first, so latency alerts arrive before
+      error alerts.
+
+  recommendation:
+    owner: ml-team
+    language: python
+    role: Recommends products. Reads the catalog, caches results.
+    depends_on: [product-catalog]
+    slo:
+      availability: 99.5%
+      latency_p95_ms: 2000
+    key_metrics:
+      - 'sum by (service_name) (rate(traces_span_metrics_calls_total{service_name="recommendation", status_code="STATUS_CODE_ERROR"}[2m]))'
+    faults: [recommendationCacheFailure]
+    notes: >-
+      Degrades rather than fails when the catalog is slow, up to a point; a cache failure turns
+      every request into a catalog read and amplifies any catalog problem.
+
+  shipping:
+    owner: logistics-team
+    language: rust
+    role: Shipping cost and labels. Gets quotes from the quote service.
+    depends_on: [quote]
+    slo:
+      availability: 99.5%
+      latency_p95_ms: 2000
+    key_metrics:
+      - 'histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{service_name="shipping"}[2m])))'
+    faults: [intlShippingSlowdown]
+    notes: >-
+      `intlShippingSlowdown` only affects international addresses, so the latency rise is visible
+      in p95 and invisible in p50.
+
+  ad:
+    owner: ads-team
+    language: java
+    role: Serves ads on the product page.
+    depends_on: []
+    slo:
+      availability: 99.0%
+      latency_p95_ms: 2000
+    key_metrics:
+      - 'sum by (service_name) (rate(traces_span_metrics_calls_total{service_name="ad", status_code="STATUS_CODE_ERROR"}[2m]))'
+    faults: [adFailure, adHighCpu, adManualGc]
+    notes: >-
+      The only JVM service, so it is the one where garbage collection and heap are worth checking.
+      `adHighCpu` and `adManualGc` raise latency without raising the error rate.
+
+  # Dependencies that have no alert rule of their own. They appear here because they are where
+  # other services' alerts come from.
+  currency:
+    owner: platform-team
+    language: cpp
+    role: Currency conversion. Called by frontend and checkout.
+    depends_on: []
+    faults: []
+    notes: No fault flag and no alert rule. Rarely the cause.
+
+  email:
+    owner: platform-team
+    language: ruby
+    role: Sends order confirmations. Called by checkout.
+    depends_on: []
+    faults: [emailMemoryLeak]
+    notes: >-
+      `emailMemoryLeak` is a multiplier flag (10x to 10000x). It shows as growing memory and
+      eventually slow or failed confirmations, not as an immediate error spike.
+
+  quote:
+    owner: logistics-team
+    language: php
+    role: Calculates shipping quotes. Called by shipping.
+    depends_on: []
+    faults: []
+
+  valkey:
+    owner: platform-team
+    role: Cache and cart storage.
+    depends_on: []
+    faults: [valkeyMemoryPressure]
+    notes: Cart's only backing store. Memory pressure here surfaces as cart errors.
+
+  kafka:
+    owner: platform-team
+    role: Order event queue, written by checkout and read by fraud/accounting consumers.
+    depends_on: []
+    faults: [kafkaQueueProblems, kafkaConsumerDead]
+    notes: >-
+      Queue faults do not fail user requests. They show as consumer lag, and nothing in the alert
+      rules watches lag, so they are found by looking rather than by being told.
