@@ -26,8 +26,26 @@ from firebreak.db import repo
 
 logger = logging.getLogger(__name__)
 
+# Every type the graph may publish. The check below is deliberate -- a typo here used to be
+# an event that vanished -- but it is also a trap: a node that publishes a type nobody added
+# raises *after* its side effect has landed. That is exactly how Session 8's first live run
+# died, having already created the ActionRequest in Sevline. Add the type with the node.
 EVENT_TYPES = frozenset(
-    {"run", "plan", "step", "tool_call", "finding", "hypotheses", "proposal", "cost", "error"}
+    {
+        "run",
+        "plan",
+        "step",
+        "tool_call",
+        "finding",
+        "hypotheses",
+        "proposal",
+        "cost",
+        "error",
+        # The human-in-the-loop tail (Session 8).
+        "action",
+        "execution",
+        "verification",
+    }
 )
 
 _redis: aioredis.Redis | None = None

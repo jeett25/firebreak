@@ -22,7 +22,8 @@ from typing import Any
 import httpx
 from a2a.client import ClientConfig, create_client
 from a2a.helpers.proto_helpers import get_data_parts, new_data_part, new_message
-from a2a.types import Role, SendMessageRequest, TaskState
+from a2a.types import AgentCard, Role, SendMessageRequest, TaskState
+from google.protobuf.json_format import ParseDict
 
 USAGE = (
     "usage: call.py <base-url> <skill> '<action json>'\n"
@@ -30,12 +31,35 @@ USAGE = (
 )
 
 
+async def card_pointing_at(http: httpx.AsyncClient, base_url: str) -> AgentCard:
+    """Fetch the agent card, then point its interfaces at the address we were given.
+
+    The card advertises `http://remediation:8100/`, which is correct and is what Firebreak
+    uses: it is the service's address *on the compose network*. From a laptop that name does
+    not resolve, so a client that fetches the card at localhost and then dials the address the
+    card declares fails with "nodename nor servname provided".
+
+    Rewriting it here rather than adding a second interface to the card is deliberate. The
+    card should describe the service as its real callers reach it; it is this hand probe that
+    is the unusual caller, reaching in from outside the network, so this is where the
+    adjustment belongs. The contract -- skills, modes, protocol binding -- is still the
+    service's own.
+    """
+    response = await http.get(f"{base_url.rstrip('/')}/.well-known/agent-card.json")
+    response.raise_for_status()
+    card = ParseDict(response.json(), AgentCard())
+    for interface in card.supported_interfaces:
+        interface.url = f"{base_url.rstrip('/')}/"
+    return card
+
+
 async def main(base_url: str, skill: str, action: dict[str, Any]) -> int:
     payload = {"skill": skill, "action": action}
     # Generous: a verification is a 90s settle plus a 300s window by default.
     async with httpx.AsyncClient(timeout=600) as http:
         client = await create_client(
-            base_url, ClientConfig(streaming=True, httpx_client=http)
+            await card_pointing_at(http, base_url),
+            ClientConfig(streaming=True, httpx_client=http),
         )
         print(f"-> {skill} {json.dumps(action)}", flush=True)
         final: dict[str, Any] = {}

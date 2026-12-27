@@ -47,6 +47,8 @@ card: ## Read the remediation service's A2A agent card
 	@curl -fsS localhost:8100/.well-known/agent-card.json | python3 -m json.tool
 
 # The remediation service is only reachable over A2A, so this is how you drive it by hand.
+# A refused action exits non-zero on purpose, so this can be used in a shell check -- which
+# means make prints "Error 1" under a perfectly good refusal. Read the result, not the exit.
 # It takes the same JSON the graph sends:
 #   make a2a SKILL=dry_run_action ACTION='{"action_type":"disable_flag","params":{"flag":"paymentFailure"}}'
 a2a: ## Call one remediation skill by hand

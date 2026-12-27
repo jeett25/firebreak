@@ -31,6 +31,12 @@ const EMPTY = {
   hypotheses: [],
   proposal: null,
   escalation: null,
+  // The approval tail. `decision`, `execution` and `verification` are what the verdict card
+  // reads to say where the action actually got to, rather than only that one was proposed.
+  actionRequestId: null,
+  decision: null,
+  execution: null,
+  verification: null,
   cost: {
     tokensIn: 0,
     tokensOut: 0,
@@ -41,6 +47,9 @@ const EMPTY = {
     capUsd: null,
   },
 };
+
+// What an `action` event's status looks like once somebody (or the sweeper) has answered.
+const DECISIONS = new Set(['approve', 'reject', 'expired']);
 
 export function runReducer(state, event) {
   switch (event.type) {
@@ -83,6 +92,28 @@ export function runReducer(state, event) {
       return { ...state, proposal: event.data };
     case 'escalation':
       return { ...state, escalation: event.data };
+    // One `action` event is published when the ActionRequest is created, and another when a
+    // human answers it. They carry different fields, so the verdict is read from `status`
+    // rather than assumed: 'proposed' means the card is waiting, the three decisions mean it
+    // has been answered.
+    case 'action': {
+      const next = {
+        ...state,
+        actionRequestId: event.data.actionId ?? state.actionRequestId,
+      };
+      if (DECISIONS.has(event.data.status)) {
+        next.decision = {
+          decision: event.data.status,
+          reason: event.data.reason ?? '',
+          by: event.data.by ?? '',
+        };
+      }
+      return next;
+    }
+    case 'execution':
+      return { ...state, execution: event.data };
+    case 'verification':
+      return { ...state, verification: event.data };
     case 'cost':
       return { ...state, cost: { ...state.cost, ...event.data } };
     default:
@@ -102,13 +133,26 @@ function fromSnapshot(run) {
     hypotheses: [...(run.hypotheses ?? [])].sort((a, b) => b.confidence - a.confidence),
     proposal: run.proposal,
     escalation: run.escalation,
+    actionRequestId: run.actionRequestId ?? null,
+    decision: run.decision ?? null,
+    execution: run.execution ?? null,
+    verification: run.verification ?? null,
     cost: { ...EMPTY.cost, ...(run.cost ?? {}) },
   };
 }
 
 // Statuses in which more events are still expected. Anything else is a finished run, so
 // the stream is left closed after the snapshot rather than held open for nothing.
-const LIVE_STATUSES = new Set(['intake', 'investigating', 'executing', 'verifying']);
+const LIVE_STATUSES = new Set([
+  'intake',
+  'investigating',
+  // A run paused on an approval is very much still live: the next event arrives the moment
+  // somebody clicks Approve, and closing the stream here would leave the page showing
+  // "waiting" until it was reloaded by hand.
+  'awaiting_approval',
+  'executing',
+  'verifying',
+]);
 
 export function useAgentRun(incidentId, { enabled = true } = {}) {
   const [state, dispatch] = useReducer(runReducer, EMPTY);
@@ -179,6 +223,9 @@ export function useAgentRun(incidentId, { enabled = true } = {}) {
         'proposal',
         'escalation',
         'cost',
+        'action',
+        'execution',
+        'verification',
       ]) {
         source.addEventListener(type, apply(type));
       }
