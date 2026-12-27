@@ -1231,3 +1231,65 @@ both compose files.
 and both need `make lab` plus quota. No number is reported for either, because the only runs that
 exist are a multi-agent run on INC-16 and a single-agent run with the lab down -- different
 incidents under different conditions, and comparing them would be worse than saying nothing.
+
+### Issues met building Session 10, and what happened to each, 2026-12-27
+One place for everything that went wrong, because the two entries above are organised by what
+was built rather than by what resisted. **Fixed** means fixed and verified; **blocked** means the
+code is finished and something outside it is in the way; **open** means it is still wrong.
+
+**Bugs in what I wrote (all fixed, all found by running it, none by reading it):**
+1. *Scenario files silently dropped a field.* The nine YAMLs used a `record_change` key the
+   Pydantic model did not have, and Pydantic's default is to ignore unknown keys -- so every file
+   parsed and four scenarios quietly scored as easy ones. Fixed with `extra: forbid`; a typo in a
+   ground-truth file is now an error.
+2. *The scorer said "correct" too easily.* Checked against eight deliberately wrong answers and
+   found to be reading hypothesis fields that do not exist (`title`, `rationale`) and never
+   `cause` or `reasoning`, where the category is actually stated; and not recognising
+   `paymentservice` as `payment`. Both fixed, both re-checked in each direction.
+3. *Cassette replay was not actually offline.* It recorded tool answers but not the tool
+   *manifest*, so replay still needed five live containers to list the tools. Found by stopping
+   `mcp-changes` and watching replay return zero tools. The manifest is recorded now, and replay
+   rebuilds the tools from it.
+4. *The judge graded against a truncated record.* `json.dumps(...)[:6000]` cut the timeline off
+   entirely, so the judge marked a correct draft down for citing an approval time it had never
+   been shown. The record is budgeted now, timeline first, and any omission is stated in the
+   prompt.
+5. *The judge reported $0.00 for work it had done,* twice over: it metered against a made-up
+   `run_id` that `cost_events` rejected on a foreign key, and it hand-rolled
+   `with_structured_output` instead of using `call_structured`, so the parsed answer carried no
+   token usage. Billed to the run it grades, through the metered helper.
+6. *A detector that fired on everything.* `unevidenced_finding` flagged every Knowledge finding of
+   every run, because Knowledge retrieves in code and legitimately has no `toolCallIds`. It now
+   accepts a verified citation as evidence, and the real signal was split out as `uncited_claim`.
+7. *The evals page used colours that do not exist.* `text-ok`, `text-warn` and `text-crit` are not
+   in the palette; they would have rendered as plain text. Replaced with the severity and status
+   tokens the rest of the app uses.
+8. *A stray test cassette was committed,* because the recording container writes its tape on
+   shutdown and restarting it after a test wrote the file back out.
+
+**Pre-existing bugs this session walked into (fixed):**
+9. *`make dev` crashed sevline-api on boot.* The dev overlay sets `NODE_ENV=development` against
+   the production image, and `logger.js` then demanded `pino-pretty`, a devDependency that image
+   does not carry. Now used only when it resolves. This had nothing to do with evals; it was in
+   the way of mounting a writable `evals/` directory.
+
+**Blocked, code complete:**
+10. *The multi-agent vs. single-agent comparison.* Needs `make lab` (8 GB, 20+ minutes on this
+    machine) and roughly 300 model requests against a free-tier limit of 100/day/model. The
+    runner takes `--variant both` and is ready.
+11. *The red team's attack-success rate.* Same two blockers. The payloads and both delivery paths
+    exist; nothing has been fired at a running agent.
+12. *The judge's calibration.* Needs about twenty human-labelled drafts, which are the owner's to
+    write -- `make judge-agreement` refuses until `labels.yaml` exists. Labels I invented would
+    calibrate the judge against me.
+
+**Open, and worth knowing:**
+13. *Eight of the nine scenarios have never fired.* Only `paymentFailure` is verified end to end.
+    The others may not cross the alert thresholds at all, in which case the first real suite run
+    is a scenario-debugging session rather than a measurement.
+14. *The Knowledge agent's citations do not survive its own citation guard* -- four unverifiable
+    refs on the one real run. Logged separately above; it is the most interesting thing the
+    detectors found, and it is a finding about the system rather than about the detectors.
+15. *The judge's INC-16 score moved 4.0 → 5.0* when I widened the record it grades against. The
+    change was principled, but it is indistinguishable from tuning-to-taste without the human
+    labels.
