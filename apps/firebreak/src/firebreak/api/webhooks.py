@@ -125,7 +125,7 @@ async def forget(redis: Any, delivery_id: str) -> None:
 
 async def _confirm(
     sevline: Any, action_id: str, claimed: str, *, redis: Any = None, delivery_id: str = ""
-) -> tuple[bool, str]:
+) -> tuple[bool, str, dict[str, Any]]:
     """Read the ActionRequest back and check it says what the webhook claims.
 
     An unreachable Sevline is a *refusal to resume*, answered 503 so the delivery is retried.
@@ -142,16 +142,21 @@ async def _confirm(
             f"cannot confirm the decision with Sevline: {exc}",
         ) from exc
     except SevlineError as exc:
-        return False, f"Sevline would not return action {action_id}: {exc}"
+        return False, f"Sevline would not return action {action_id}: {exc}", {}
 
     action = payload.get("action", payload)
     recorded = str(action.get("status", ""))
     wanted = {"approve": ("approved", "auto_approved"), "reject": ("rejected",)}[claimed]
     if recorded not in wanted:
-        return False, (
-            f"the webhook claims {claimed!r} but Sevline records this action as {recorded!r}"
+        return (
+            False,
+            f"the webhook claims {claimed!r} but Sevline records this action as {recorded!r}",
+            {},
         )
-    return True, recorded
+    # The action itself is handed back, not just its status: it carries who decided it, and
+    # the webhook body does not. Reading the name from the record rather than the claim is the
+    # same argument as reading the status from it -- and it is free, since it is already here.
+    return True, recorded, action
 
 
 @router.post("/sevline", status_code=status.HTTP_204_NO_CONTENT)
@@ -205,7 +210,7 @@ async def receive_sevline_webhook(
     if not action_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No actionId in the body")
 
-    confirmed, detail = await _confirm(
+    confirmed, detail, action = await _confirm(
         svc.sevline, action_id, verdict, redis=svc.redis, delivery_id=x_sevline_delivery
     )
     if not confirmed:
@@ -236,7 +241,14 @@ async def receive_sevline_webhook(
     decision = {
         "decision": verdict,
         "reason": str(payload.get("reason", "")),
-        "by": str(payload.get("decidedByName", "") or "a responder"),
+        # From Sevline's record first, the body second. A rejection that names the person who
+        # made it is worth far more to the next reader than "a responder", and the escalation
+        # quotes this straight back.
+        "by": str(
+            (action.get("decidedBy") or {}).get("name")
+            or payload.get("decidedByName", "")
+            or "a responder"
+        ),
         "decidedAt": str(payload.get("decidedAt", "")),
         "actionId": action_id,
         "sevlineStatus": detail,

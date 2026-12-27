@@ -281,6 +281,15 @@ _(anything found but not fixed, with the session it belongs to)_
   and both `/health` endpoints are verified, and the graph compiles with all 15 nodes, but
   alert -> run -> card -> approve -> execute -> verify has only been exercised piecewise. It
   needs the lab, and the lab needs a machine that is not already at load 11.
+- **Session 10 (evals):** diagnosis quality, not machinery. On 2026-12-27 a run escalated
+  saying "No evidence shows any fault flag (paymentFailure or paymentUnreachable) is currently
+  enabled" while `paymentFailure` was at `100%` and the error ratio was `1.0`. The data was
+  there and correct -- `change_log` held `14:22:45 flagd paymentFailure off -> 100%`, before
+  the specialists ran -- so this is a retrieval or reasoning failure, not a missing-evidence
+  one. The same run's metrics specialist reported the *previous* spike ("resolved by 14:19"),
+  suggesting it queried a window that ended before the current fault. Worth a scenario: inject,
+  wait, and assert the Change specialist names the flag that is on. Re-using one incident for
+  several faults makes this much more likely, so the eval should use a fresh incident each time.
 - **Session 9:** `aiStatus` is one field on the incident, but an incident can now hold several
   ActionRequests, so the last result write wins regardless of which action it belongs to.
   Seen live: expiring an orphaned proposal set INC-16 to `escalated` while a different, live
@@ -909,6 +918,21 @@ directly instead. Old prose keeps its bare `21:42 UTC` times by design.
     any tier"), and a no-op (`already 'off'; running this would change nothing`).
   - the `expired` path, on two proposals orphaned by bug 1: status `expired`, version bumped,
     reason recorded.
+- The **rejection path**, verified on INC-9 the same day: a responder rejected
+  `disable_flag(paymentFailure)` with a reason ("not during the Boxing Day sale"); the webhook
+  resumed the run with `decision: reject`; `replan` fed the rejected action and the reason back
+  in; and the Commander **refused to re-propose it**, saying so in its own words -- "The only
+  direct remediation (disable_flag(paymentFailure)) has already been rejected, and no other
+  evidence suggests a viable alternative" -- then escalated. The second pass cost $0.0022 and
+  3.1 seconds, because only the Commander re-ran: the specialists came from the checkpoint,
+  which is the interrupt earning its keep.
+  Two things fell out of it. `POST /actions/:id/decision` requires `version` for its CAS guard,
+  so a decision cannot be applied to a stale read -- worth knowing before driving it by hand.
+  And the run recorded `by: "a responder"` rather than "Priya Raman", because Sevline's webhook
+  body carries no name; fixed by reading `decidedBy.name` off the ActionRequest the handler
+  already fetches to confirm the decision.
+- Also confirmed live: the `agent` role genuinely lacks `action:decide`, so Firebreak cannot
+  approve its own proposals -- the rejection had to be made with a responder's session.
 - Environment, again: Groq's **8,000 TPM** ceiling, not the logic, is what makes a run slow --
   the specialists spend most of their wall clock backing off from 429s. Two concurrent runs
   make it much worse.
