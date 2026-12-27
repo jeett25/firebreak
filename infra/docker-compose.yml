@@ -324,6 +324,9 @@ services:
       # Which graph a new run gets: `multi` or `single`. Always `multi` in normal operation;
       # the baseline is chosen per run by the eval runner.
       GRAPH_VARIANT: ${GRAPH_VARIANT:-multi}
+      # Cassettes: `off`, `record` or `replay`. Set for one eval run, never in a deployment.
+      CASSETTE_MODE: ${CASSETTE_MODE:-off}
+      CASSETTE_PATH: ${CASSETTE_PATH:-/app/evals/cassettes/default.json}
       # Budgets. A run that passes either stops and escalates with what it has.
       RUN_COST_CAP_USD: ${RUN_COST_CAP_USD:-2.0}
       RUN_DEADLINE_SECONDS: ${RUN_DEADLINE_SECONDS:-600}

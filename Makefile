@@ -7,7 +7,8 @@ NET = $(shell $(COMPOSE) config --format json | python3 -c \
         "import json,sys; print(json.load(sys.stdin)['networks']['default']['name'])")
 
 .PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay replays \
-	rag-ingest rag-eval rag-search card a2a actions postmortem
+	rag-ingest rag-eval rag-search card a2a actions postmortem scenarios cassette \
+	cassette-stop cassette-replay
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -98,8 +99,29 @@ replay: ## Record a finished run as a replay
 	@test -n "$(R)" || (echo 'set R=<run id> (make runs to list them)' && exit 1)
 	$(COMPOSE) exec firebreak python -m firebreak.replays record "$(R)" "$(ID)" $(TITLE)
 
-eval:
-	@echo "make $@: not implemented yet (Session 10, see docs/PROGRESS.md)" && exit 1
+EVAL = uv run --quiet --with pydantic --with pyyaml python evals/runner/run.py
+
+scenarios: ## List the eval scenarios and what each injects
+	@$(EVAL) --list
+
+eval: ## Run the eval suite against the live lab: make eval S=payment-flag-100 V=both
+	@$(EVAL) $(if $(S),--scenario $(S)) $(if $(D),--difficulty $(D)) $(if $(V),--variant $(V)) $(ARGS)
+
+cassette: ## Record tool answers for later replay: make cassette NAME=payment-flag-100
+	@test -n "$(NAME)" || (echo "usage: make cassette NAME=<scenario>" && exit 1)
+	CASSETTE_MODE=record CASSETTE_PATH=/app/evals/cassettes/$(NAME).json \
+		$(DEV) up --detach --wait firebreak
+	@echo "firebreak is recording to evals/cassettes/$(NAME).json."
+	@echo "Run the scenario, then \`make cassette-stop\` to write the file."
+
+cassette-stop: ## Stop recording and write the cassette out
+	$(DEV) up --detach --wait firebreak
+	@echo "recording stopped; cassette written on shutdown"
+
+cassette-replay: ## Answer every tool call from a recording instead of the lab
+	@test -n "$(NAME)" || (echo "usage: make cassette-replay NAME=<scenario>" && exit 1)
+	CASSETTE_MODE=replay CASSETTE_PATH=/app/evals/cassettes/$(NAME).json \
+		$(DEV) up --detach --wait firebreak
 
 infra/.env:
 	@sed -e "s/^JWT_SECRET=.*/JWT_SECRET=$$(openssl rand -hex 32)/" \

@@ -37,6 +37,7 @@ from firebreak.rag.learn import Learner
 from firebreak.remediation import RemediationClient
 from firebreak.sevline import SevlineClient
 from firebreak.telemetry import tracing
+from firebreak.tools import cassette
 from firebreak.tools.mcp import ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     degraded: dict[str, str] = {}
     sevline = SevlineClient()
     remediation = RemediationClient()
-    registry = ToolRegistry()
+    # A cassette is a per-run choice, so it comes from the environment of *this* process: an
+    # eval run starts the service with CASSETTE_MODE set, and a deployment never does.
+    tape = None
+    if config.CASSETTE_MODE in (cassette.RECORD, cassette.REPLAY):
+        tape = cassette.Cassette.open(config.CASSETTE_PATH, config.CASSETTE_MODE)
+        logger.info("cassette active", extra={"fields": tape.summary()})
+    registry = ToolRegistry(tape=tape)
     runner = Runner(registry, sevline, remediation)
     redis_client = None
     intake = None
@@ -187,6 +194,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await sevline.aclose()
         await bus.close_redis()
         await pool.close_pool()
+        # Written at the end rather than per call: a recording is only useful whole, and a
+        # half-written tape that looks complete is worse than no tape.
+        if tape is not None and tape.mode == cassette.RECORD:
+            tape.save()
+            logger.info("cassette written", extra={"fields": tape.summary()})
         logger.info("firebreak stopped")
 
 

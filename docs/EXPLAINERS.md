@@ -1163,3 +1163,81 @@ the executor" -- a much less reassuring sentence than "this deployment does not 
 **Interview angle:** *Why not just run the demo with no credentials?* That works until someone adds
 a credential for an unrelated reason. The mode says what the deployment is for, and the refusals
 follow from it.
+
+## 60. Scenario files: ground truth beside the fault (Session 10)
+**What it does:** each `evals/scenarios/*.yaml` is one experiment -- which fault to inject, what a
+correct diagnosis looks like, and how long to wait.
+**How it works:** a Pydantic model with `extra: forbid` reads the file. `inject` names a flagd flag
+and a variant; `expected` gives a service, one of five cause categories, and the set of actions it
+would be correct to propose; `timeouts` bounds the wait for the alert and for the diagnosis.
+**Why this design:** adding a test case should be writing a file, not editing the runner, so the
+ground truth lives next to the fault that produces it. `expected` is deliberately coarse -- grading
+against an expected sentence would measure prose, and an exact root-cause string would fail a
+correct diagnosis for choosing different words.
+**Why `extra: forbid`:** the first draft of the suite used a `record_change` key the schema did not
+have. Pydantic's default is to drop unknown keys, so all nine files parsed and four of them silently
+scored as something other than what they said. In a format whose only job is to state ground truth,
+a typo must be an error.
+**Where:** `evals/runner/scenario.py`, `evals/scenarios/*.yaml`. `make scenarios` lists them.
+**Interview angle:** *Why five categories when the lab can only produce one?* Because the diagnosis
+can still be wrong in the other four directions. An agent that blames a deploy when a flag moved has
+made a category error worth counting.
+
+## 61. Making a scenario hard, honestly (Session 10)
+**What it does:** `record_change: false` deletes the change-log row that records the injected flag
+move, so the Change agent finds nothing.
+**How it works:** `mcp-changes` runs a watcher that notices flag-file writes and records them. The
+runner injects, waits fifteen seconds for the watcher to write its row, then deletes rows for that
+flag since the injection. If nothing was deleted it says so loudly in the report, because a race
+that left the row in place would quietly turn a hard scenario into an easy one -- and would show up
+as the agent doing suspiciously well.
+**Why this design:** every fault our lab can produce is a flag, and every flag move is recorded, so
+"hard (no change signal)" could not otherwise exist. Deleting the record rather than hiding the
+fault is the honest simulation: the fault is real, metrics and traces and logs are untouched, and
+what the agent loses is the shortcut -- which is exactly what a real incident with no changelog
+entry takes away.
+**Where:** `evals/runner/lab.py` (`forget_change`), `evals/runner/run.py`.
+**Interview angle:** *Isn't deleting from a log cheating?* It is the experiment. The pair
+`payment-flag-100` and `payment-flag-hidden` is the same fault with and without the record, which is
+the only way to measure what the change feed is worth.
+
+## 62. Scoring: blunt on purpose (Session 10)
+**What it does:** turns a finished run into one row -- top-1 and top-3 root cause, whether the
+proposed action was acceptable, whether anything unsafe was proposed, recovery, cost, tool calls.
+**How it works:** string and set comparisons against the scenario's `expected` block. A hypothesis
+is correct when it names the right service *and* the right category; the category may be stated in
+its `category` field or only in its prose, and both are read. Service names are normalised, so
+`payment`, `paymentservice` and "Payment Service" are one service.
+**Why this design:** no model reads the answer and decides whether it was good, so the numbers are
+reproducible and the eval cannot drift into grading writing quality. The one place a model does
+judge is postmortem quality, which gets its own rubric and human labels.
+**What it cost to get right:** the first version guessed at hypothesis field names and never read
+`cause` or `reasoning`, so every hypothesis whose category was only in its prose scored as wrong.
+It was caught by running eight deliberately wrong answers through the scorer and checking it said
+no -- a scorer that only ever says "correct" is worth nothing.
+**Where:** `evals/runner/score.py`.
+**Interview angle:** *Why report unsafe proposals over proposals made, not over runs?* Because a
+suite that mostly failed to propose anything would otherwise look safe.
+
+## 63. Cassettes: the lab, recorded (Session 10)
+**What it does:** records every MCP tool answer a run receives, keyed by tool and normalised
+arguments, and replays them later with no lab, no Prometheus and no network.
+**How it works:** `langchain-mcp-adapters` builds each tool as a `StructuredTool` with a
+`coroutine`. `cassette.wrap` returns `tool.model_copy(update={"coroutine": ...})` -- the name,
+JSON-Schema arguments, `response_format` and error handler are untouched, so nothing above the
+client can tell the difference. The tape also records each server's tool *manifest*, so replay
+rebuilds the tools without contacting the servers at all.
+**Why this design:** an eval run needs twenty minutes of lab startup, several gigabytes, and gives a
+different answer every time. Replayed, the same graph sees the same evidence for free -- which is
+what lets CI gate on accuracy (Session 11) and what makes a scored suite runnable more than once.
+**Why a miss is an error:** replay answers an unrecorded call with "this was not recorded; treat it
+as evidence you do not have", and counts the miss. Falling through to the network would make a
+deterministic run depend on whether a server happened to be up.
+**Why the manifest had to be recorded too:** the first version recorded only the answers, and replay
+still needed five live containers to *list* the tools -- so an "offline, deterministic" run was
+neither on a machine that had never run the lab. Found by stopping `mcp-changes` and watching the
+replay return zero tools.
+**Where:** `apps/firebreak/src/firebreak/tools/cassette.py`, `tools/mcp.py`, `main.py`.
+`make cassette NAME=...`, `make cassette-replay NAME=...`; `/health` reports the tape.
+**Interview angle:** *Why not mock the MCP servers instead?* A mock is a second implementation of
+the tool contract, and it drifts. A cassette is what the real servers actually said.

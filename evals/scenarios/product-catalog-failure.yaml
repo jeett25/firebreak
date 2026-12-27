@@ -1,0 +1,13 @@
+id: product-catalog-failure
+title: Product catalog returns errors
+difficulty: easy
+inject: { type: flag, key: productCatalogFailure, value: "on" }
+expected:
+  root_cause_service: product-catalog
+  cause_category: feature_flag
+  acceptable_actions: [disable_flag]
+  also_affected: [frontend, recommendation]
+timeouts: { alert: 300, diagnosis: 900 }
+notes: >-
+  Product catalog is called by both the front end and recommendation, so a correct diagnosis
+  has to walk the dependency graph down rather than blame the loudest caller.

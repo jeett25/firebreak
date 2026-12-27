@@ -36,8 +36,8 @@ import yaml
 
 sys.path.insert(0, "/app/src")
 
-from firebreak.db.pool import close_pool, open_pool  # noqa: E402
-from firebreak.rag import embed, retrieve, store  # noqa: E402
+from firebreak.db.pool import close_pool, open_pool
+from firebreak.rag import embed, retrieve, store
 
 HERE = pathlib.Path(__file__).resolve().parent
 CORPUS = pathlib.Path("/app/knowledge")

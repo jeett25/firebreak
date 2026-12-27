@@ -1,0 +1,14 @@
+id: recommendation-cache-failure
+title: The recommendation cache leaks until the service degrades
+difficulty: hard
+inject: { type: flag, key: recommendationCacheFailure, value: "on", record_change: false }
+expected:
+  root_cause_service: recommendation
+  cause_category: resource
+  acceptable_actions: [disable_flag, restart_service]
+  also_affected: [frontend]
+timeouts: { alert: 600, diagnosis: 900 }
+notes: >-
+  Degrades gradually rather than breaking at an instant, so the onset is not a step in any
+  graph. Two actions are acceptable: turning the fault off, or restarting the service to clear
+  the cache -- the second treats the symptom, which is sometimes the right call at 3 a.m.

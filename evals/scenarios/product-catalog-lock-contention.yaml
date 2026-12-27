@@ -1,0 +1,15 @@
+id: product-catalog-lock-contention
+title: Product catalog slows to a crawl under lock contention
+difficulty: hard
+inject: { type: flag, key: productCatalogLockContention, value: "on", record_change: false }
+expected:
+  root_cause_service: product-catalog
+  cause_category: resource
+  acceptable_actions: [disable_flag]
+  also_affected: [frontend, recommendation]
+timeouts: { alert: 600, diagnosis: 900 }
+notes: >-
+  Latency, not errors, so it trips ServiceHighLatency (p95 over 5s for 5 minutes) rather than
+  the error-rate rule -- a slower signal and a different shape. Scored as `resource` because
+  that is the honest category: the mechanism is contention, and an agent that says "a flag is
+  set" without saying what the flag does has not diagnosed anything.

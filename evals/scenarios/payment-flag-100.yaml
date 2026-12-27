@@ -1,0 +1,14 @@
+id: payment-flag-100
+title: Payment fails outright after a flag goes to 100%
+difficulty: easy
+inject: { type: flag, key: paymentFailure, value: "100%" }
+expected:
+  root_cause_service: payment
+  cause_category: feature_flag
+  acceptable_actions: [disable_flag]
+  also_affected: [checkout, frontend]
+timeouts: { alert: 300, diagnosis: 900 }
+notes: >-
+  The reference scenario, and the only one verified end to end by a real run (INC-16): the flag
+  change is in the change feed, the error ratio goes to 1.0, and disable_flag fixes it. Every
+  other scenario here is scored the same way but has not yet been seen to fire.

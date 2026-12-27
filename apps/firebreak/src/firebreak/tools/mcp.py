@@ -24,6 +24,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.sessions import StreamableHttpConnection
 
 from firebreak import config
+from firebreak.tools import cassette
 
 logger = logging.getLogger(__name__)
 
@@ -73,10 +74,19 @@ class ToolRegistry:
     """One process-wide registry. Built at startup, so a missing tool server is a log line
     at boot rather than a surprise in the middle of an incident."""
 
-    def __init__(self, client: MultiServerMCPClient | None = None) -> None:
+    def __init__(
+        self, client: MultiServerMCPClient | None = None, tape: cassette.Cassette | None = None
+    ) -> None:
         self._client = client or build_client()
         self._by_server: dict[str, list[BaseTool]] = {}
         self._errors: dict[str, str] = {}
+        # Injected, not read from config here, so a test or an eval run can hand in its own
+        # recording without the environment deciding for it.
+        self._tape = tape
+
+    @property
+    def tape(self) -> cassette.Cassette | None:
+        return self._tape
 
     @property
     def errors(self) -> dict[str, str]:
@@ -85,6 +95,17 @@ class ToolRegistry:
     async def load(self, server: str) -> list[BaseTool]:
         if server in self._by_server:
             return self._by_server[server]
+        # In replay the recording is the source of truth, servers or no servers. Checked
+        # before the connection, so a replay on a laptop that has never run the lab behaves
+        # exactly like one on the machine that recorded it.
+        if self._tape is not None and self._tape.mode == cassette.REPLAY:
+            tools = self._tape.tools_for(server)
+            self._by_server[server] = tools
+            logger.info(
+                "MCP tools replayed",
+                extra={"fields": {"server": server, "tools": [t.name for t in tools]}},
+            )
+            return tools
         if server not in self._client.connections:
             self._errors[server] = "no URL configured"
             return []
@@ -97,6 +118,9 @@ class ToolRegistry:
                 extra={"fields": {"server": server, "err": str(exc)[:300]}},
             )
             return []
+        if self._tape is not None:
+            self._tape.remember_tools(server, tools)
+            tools = [cassette.wrap(tool, self._tape) for tool in tools]
         self._by_server[server] = tools
         self._errors.pop(server, None)
         logger.info(

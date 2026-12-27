@@ -1,0 +1,13 @@
+id: intl-shipping-slowdown
+title: International shipping quotes get slow
+difficulty: hard
+inject: { type: flag, key: intlShippingSlowdown, value: "on", record_change: false }
+expected:
+  root_cause_service: shipping
+  cause_category: resource
+  acceptable_actions: [disable_flag]
+  also_affected: [checkout, frontend]
+timeouts: { alert: 600, diagnosis: 900 }
+notes: >-
+  Only a subset of requests is slow, so the service average barely moves and the signal is in
+  the tail. This is the scenario most likely to be diagnosed as "no problem found".

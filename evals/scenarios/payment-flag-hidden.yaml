@@ -1,0 +1,14 @@
+id: payment-flag-hidden
+title: Payment fails, and nothing recorded the change
+difficulty: hard
+inject: { type: flag, key: paymentFailure, value: "100%", record_change: false }
+expected:
+  root_cause_service: payment
+  cause_category: feature_flag
+  acceptable_actions: [disable_flag]
+  also_affected: [checkout, frontend]
+timeouts: { alert: 300, diagnosis: 900 }
+notes: >-
+  The same fault as payment-flag-100 with the change row deleted, so the Change agent finds
+  nothing. This is the pair that measures what the change feed is worth: the difficulty of a
+  real incident is usually that nobody wrote down what moved.

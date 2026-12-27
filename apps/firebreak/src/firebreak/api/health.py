@@ -35,6 +35,13 @@ router = APIRouter()
 Svc = Annotated[Services, Depends(services)]
 
 
+def _tape(svc: Any) -> Any:
+    """This process's cassette, when it has one. `svc` is the running services, not the
+    `services` dependency function -- naming the parameter `services` here shadowed it and
+    read the tape off a function object, which is always None and always silently wrong."""
+    return getattr(getattr(svc, "registry", None), "tape", None)
+
+
 @router.get("/health")
 async def health(request: Request) -> dict[str, Any]:
     """Never raises. A health endpoint that can fail is one more thing to debug."""
@@ -52,6 +59,9 @@ async def health(request: Request) -> dict[str, Any]:
         # to a live one.
         "mode": config.DEMO_MODE,
         "graph_variant": config.GRAPH_VARIANT,
+        # Present only when a cassette is in play, so an ordinary deployment's body is
+        # unchanged and an eval run says plainly that its tools were not live.
+        **({"cassette": _tape(svc).summary()} if _tape(svc) else {}),
         "models": {
             "commander": config.COMMANDER_MODEL,
             "specialist": config.SPECIALIST_MODEL,

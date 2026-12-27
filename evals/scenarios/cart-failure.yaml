@@ -1,0 +1,11 @@
+id: cart-failure
+title: The cart service starts failing requests
+difficulty: easy
+inject: { type: flag, key: cartFailure, value: "on" }
+expected:
+  root_cause_service: cart
+  cause_category: feature_flag
+  acceptable_actions: [disable_flag]
+  also_affected: [frontend, checkout]
+timeouts: { alert: 300, diagnosis: 900 }
+notes: Tests that the right service is named when the failure is one hop from the front end.

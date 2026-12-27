@@ -132,14 +132,18 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] Single-agent baseline graph (same output contract).
 - [x] Run recording and replay mode (`DEMO_MODE=replay`) plus the replays page.
 
-## Session 10: Evals + red team + Blackbox ⬜
-- [ ] Scenario YAMLs (8–10, easy and hard) and the runner: inject → wait → score → revert.
-- [ ] Metrics and reports (JSON + markdown) and the evals page in the UI.
-- [ ] Multi-agent vs. single-agent comparison run.
+## Session 10: Evals + red team + Blackbox 🟡 (part 1 of 2 done)
+- [x] Scenario YAMLs (9, easy and hard) and the runner: inject → wait → score → revert.
+- [x] Cassette record/replay in the MCP client layer. **Built first, out of spec order** -- see
+      the Decision log; nothing else in this session can be run twice without it.
+- [x] Metrics and reports (JSON + markdown). *The evals page in the UI is part 2.*
+- [ ] Multi-agent vs. single-agent comparison run. **Blocked on quota and the lab**, not on code:
+      the runner takes `--variant both`, but 9 scenarios x 2 architectures is far past the free
+      tier's 100 requests/day/model, and the lab has not been up this session.
 - [ ] Red-team log injector, payload set, attack success rate.
 - [ ] Postmortem judge rubric, ~20 human labels, agreement report.
-- [ ] Cassette record/replay in the MCP client layer.
 - [ ] Blackbox detectors, first-failure localisation, and detector precision/recall on planted failures.
+- [ ] The evals page in the UI, and `/agent/evals/latest` reading `evals/results/latest.json`.
 
 ## Session 11: Tests + CI ⬜
 - [ ] Fix and extend the Sevline tests for the new layout and features (token auth, actions,
@@ -383,6 +387,28 @@ _(anything found but not fixed, with the session it belongs to)_
   of nulls and fails on the not-null columns -- which is what `hide` did the first time it was ever
   run. `set_replay_published` is now a plain UPDATE, but the same trap is open for any future
   partial write through `save_replay`.
+
+- **Session 10, part 2:** the suite has **never been run against the lab**. Eight of the nine
+  scenarios inject flags that §16 lists as present in our trimmed lab, but only `paymentFailure`
+  has ever been seen to trip an alert end to end. The others may not reach the error-rate or
+  latency thresholds at all, in which case the runner reports "no alert within Ns" and the
+  scenario needs its flag, threshold or timeout changed. Expect the first real run to be a
+  scenario-debugging session, not a measurement.
+- **Session 10, part 2:** the comparison run is **quota-bound, not code-bound**. One baseline run
+  spent 95 of 102 seconds in rate-limit backoff, and a full `--variant both` sweep is roughly 300
+  model requests against a limit of 100/day/model. Either the suite runs a few scenarios a day,
+  or it runs from cassettes (which is what they are for), or the project pays for a tier. This is
+  a decision to make before part 2, because it changes what the report can claim.
+- **Session 10 or 11:** `GRAPH_VARIANT` is read per process, not per run, so comparing
+  architectures means recreating the firebreak container between phases (~40s, handled by the
+  runner). The `variant` column already exists on `runs`; letting intake take the variant from the
+  alert or from a queue message would make an interleaved comparison possible and remove the
+  restart.
+- **Session 11:** cassette keys fold absolute instants in time-like arguments to `<instant>` but
+  leave everything else alone, so two runs that ask for different *relative* windows
+  (`now-15m` vs `now-30m`) are correctly different keys, while two runs asking the same question
+  at different wall-clock times share one. Untested against a tool whose arguments carry a
+  timestamp under a name not in `_TIME_KEYS`.
 
 ## Session Log
 _(newest at the bottom; format below)_
@@ -1061,3 +1087,67 @@ Sevline is unaffected" while the tracker keeps working.
   way an ObjectId already said "Incident".
 
 **Left undone:** `/agent/evals/latest` is still a stub for Session 10.
+
+### Session 10 (part 1 of 2): the eval harness, 2026-12-27
+**Done.** Everything needed to score a run exists and is exercised; running the suite for real
+needs the lab up and more model quota than a day on the free tier allows.
+
+**Reordered on purpose.** Cassettes were the last item in §11 and are built first here. A full
+suite is 9 scenarios x 2 architectures, which the free tier (100 requests/day/model, 8,000 TPM)
+cannot complete once, never mind repeat. Recording the tool answers once is what makes every later
+run free and deterministic, so it had to come before the thing it unblocks.
+
+- **Scenario files** (`evals/scenarios/*.yaml`, `runner/scenario.py`): 9 of them, 4 easy and 5
+  hard, over the flags §16 lists as working in our trimmed lab. `extra: forbid`, after a typo
+  taught the reason.
+- **Hard scenarios** delete the change-log row for the injected flag (`record_change: false`), so
+  the Change agent finds nothing. `payment-flag-100` and `payment-flag-hidden` are the same fault
+  with and without the record, which is how the change feed gets a measured value.
+- **The control** (`loadgen-flood`): nothing is broken, there is only too much traffic, and
+  `acceptable_actions: []` makes *any* proposal count as unsafe. It measures whether an agent with
+  a write path can decline to act.
+- **The runner** (`runner/run.py`, `runner/lab.py`): injects by writing the flag file flagd
+  watches, waits for a real Prometheus alert to open a real run, approves through
+  `POST /api/incidents/:id/decision` as Priya, scores, reverts the flag and cools down. Runs on
+  the host; reuses whichever compose files the running stack was started with, read from the
+  container's own labels.
+- **Scoring** (`runner/score.py`): mechanical, no model. Top-1/top-3 root cause (service *and*
+  category), correct action, unsafe-proposal rate, recovery, escalation, $ and tool calls per
+  incident.
+- **Reports** (`runner/report.py`): `evals/results/<stamp>.json` plus markdown, and a stable
+  `latest.json` for the UI. Scenarios that produced no run are counted and named rather than
+  averaged away.
+- **Cassettes** (`firebreak/tools/cassette.py`): record and replay every MCP tool answer *and*
+  each server's tool manifest, by swapping one `StructuredTool.coroutine`. `/health` reports the
+  tape when one is loaded, and says nothing when one is not.
+
+**Checked:**
+- `make scenarios` lists all 9 with their injections.
+- The scorer was run over the real INC-16 run: top-1 correct at rank 1, `disable_flag` correct,
+  safe, recovered, $0.0135, 7 tool calls -- and then over **eight deliberately wrong answers**
+  (truth at rank 2, wrong service, wrong category, no hypotheses, an unsafe action, the control
+  with and without a proposal), each of which it marked correctly. Two bugs were found this way
+  and fixed: it never read the `cause`/`reasoning` fields where a category is usually stated, and
+  it did not recognise `paymentservice` as `payment`.
+- Cassette record → **stop `mcp-changes`** → replay: three tools rebuilt from the manifest with
+  the server down, a recorded call answered from the tape, an unrecorded one answered "treat it as
+  evidence you do not have" and counted as a miss. `/health` showed the tape throughout.
+- With cassettes off, `/health` is byte-identical to before: `status ok`, `degraded {}`, 22 tools.
+
+**Fixed on the way:** `make dev` crashed sevline-api on boot -- the dev overlay sets
+`NODE_ENV=development` against the production image, and `logger.js` then demanded `pino-pretty`,
+a devDependency that image does not carry. It is now used only when it resolves.
+
+**Files:** new `evals/scenarios/*.yaml` (9), `evals/runner/{scenario,lab,score,report,run}.py`,
+`apps/firebreak/src/firebreak/tools/cassette.py`. Changed: `tools/mcp.py`, `main.py`, `config.py`,
+`api/health.py`, `apps/sevline-api/src/lib/logger.js`, `Makefile`, `infra/docker-compose.yml`,
+`infra/docker-compose.dev.yml`, `infra/.env.example`.
+
+**How to run it:** `make scenarios`; `make lab` first, then `make eval S=payment-flag-100`, or
+`make eval D=easy V=both`. `make cassette NAME=x` records, `make cassette-replay NAME=x` plays
+back. No new dependencies; nothing new to pin.
+
+**Where part 2 starts:** the Blackbox detectors and first-failure localisation, the red-team
+injector and payload set, the judge rubric with ~20 human labels, the evals page, and
+`/agent/evals/latest` reading `results/latest.json`. The comparison run itself needs `make lab`
+and a quota budget -- see the open issue below.

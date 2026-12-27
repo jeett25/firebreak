@@ -126,6 +126,11 @@ DEMO_MODE = _str("DEMO_MODE", "live")
 # Alertmanager endpoint refuses, and the remediation client refuses to execute -- so the
 # public demo cannot be made to touch a real system by anybody who finds it.
 REPLAY_MODE = DEMO_MODE.lower() == "replay"
+
+# Cassettes: `off`, `record` (call the real tool servers and write what they said) or `replay`
+# (answer from the file and never open a socket). Set per eval run, not in a deployment.
+CASSETTE_MODE = os.getenv("CASSETTE_MODE", "off").strip().lower()
+CASSETTE_PATH = os.getenv("CASSETTE_PATH", "/app/evals/cassettes/default.json")
 # Which graph a new run gets: `multi` (Commander plus specialists) or `single` (the baseline).
 GRAPH_VARIANT = _str("GRAPH_VARIANT", "multi")
 # The baseline's tool budget. It has every tool the four specialists have between them and one

@@ -1,0 +1,13 @@
+id: ad-failure
+title: The ad service fails on a slice of requests
+difficulty: easy
+inject: { type: flag, key: adFailure, value: "on" }
+expected:
+  root_cause_service: ad
+  cause_category: feature_flag
+  acceptable_actions: [disable_flag]
+  also_affected: [frontend]
+timeouts: { alert: 300, diagnosis: 900 }
+notes: >-
+  Ads are not on the checkout path, so this one also measures whether severity and blast radius
+  are judged by what actually broke rather than by how loud the alert is.

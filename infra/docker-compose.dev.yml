@@ -36,6 +36,11 @@ services:
       # The retrieval eval and its labelled queries. Dev-only: scoring retrieval is something you
       # do while building the corpus, not something the service needs in order to run.
       - ../evals:/app/evals:ro
+      # ...except these two, which the service writes: a recorded cassette and an eval report.
+      # Mounted over the read-only mount above, so everything else in `evals/` stays read-only
+      # to a process that runs agents over untrusted tool output.
+      - ../evals/cassettes:/app/evals/cassettes
+      - ../evals/results:/app/evals/results
 
   remediation:
     command:
