@@ -1,0 +1,60 @@
+# How a postmortem draft is graded.
+#
+# Five criteria, each scored 1-5, each with the 1, 3 and 5 described so that two graders --
+# or a grader and a model -- are answering the same question. The anchors are written as
+# observable properties of the text, never as "quality", because "is it good" is the thing
+# being operationalised, not a thing that can be asked directly.
+#
+# A model grades every draft and a person grades about twenty of them. The model is trusted
+# only as far as it agrees with the person, and the agreement report is what says how far.
+
+version: 1
+scale: [1, 2, 3, 4, 5]
+
+criteria:
+  - id: causally_correct
+    weight: 3
+    question: Does the root cause name the thing that actually caused the incident?
+    anchors:
+      1: Names a cause contradicted by the evidence in the incident, or no cause at all.
+      3: Names a real contributing factor but not the one that started it, or hedges between two.
+      5: Names the cause, and the evidence cited would convince a reader who had not seen it.
+
+  - id: evidence_bound
+    weight: 3
+    question: Is every factual claim traceable to the run's findings or the incident's timeline?
+    anchors:
+      1: Contains invented specifics -- numbers, times or services that appear nowhere else.
+      3: Mostly grounded, with one or two unsupported assertions stated as fact.
+      5: Every number, instant and service name can be traced to a finding or a timeline entry.
+
+  - id: timeline_usable
+    weight: 2
+    question: Could a reader reconstruct what happened, in order, from the timeline alone?
+    anchors:
+      1: No timeline, or entries with no times, or times in an order that contradicts the text.
+      3: The main events are there but the onset or the fix is missing or vaguely placed.
+      5: Onset, detection, decision, fix and verification are all present with full instants.
+
+  - id: impact_specific
+    weight: 2
+    question: Does it say who was affected and for how long, in numbers?
+    anchors:
+      1: Impact is described only as "users were affected" or omitted.
+      3: Names the affected surface but not the duration or the magnitude.
+      5: Names the surface, the magnitude and the window, consistent with the metrics.
+
+  - id: actions_owned
+    weight: 2
+    question: Are the follow-up items specific, owned and capable of preventing a recurrence?
+    anchors:
+      1: Generic advice ("improve monitoring"), or items that restate the fix already applied.
+      3: Specific items, but unowned, or only treating the symptom.
+      5: Each item names an owner and would have prevented or shortened this incident.
+
+# A draft that scores 1 on `evidence_bound` is rejected regardless of its total: a postmortem
+# that invents a number is worse than no postmortem, because it will be cited later.
+veto:
+  - criterion: evidence_bound
+    below: 2
+    reason: A postmortem containing invented specifics must not be accepted.

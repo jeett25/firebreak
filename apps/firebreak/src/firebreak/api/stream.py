@@ -21,7 +21,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
-from firebreak import config, replays, runview
+from firebreak import config, evals, replays, runview
 from firebreak.db import repo
 from firebreak.events import bus
 
@@ -190,5 +190,17 @@ async def get_replay(replay_id: str, _: Svc) -> dict[str, Any]:
 
 @router.get("/evals/latest")
 async def latest_eval(_: Svc) -> dict[str, Any]:
-    """The newest eval report. Session 10 fills this in."""
-    return {"report": None, "note": "Evals arrive in Session 10."}
+    """The newest eval report, as the runner wrote it.
+
+    Served from the file rather than recomputed, so the page, the markdown summary and the
+    committed artifact can never disagree about what a run measured. The file is written by
+    `evals/runner/report.py` under a stable name; a deployment that has never run the suite
+    has no file, which is reported as plainly as a result would be.
+    """
+    report = evals.latest()
+    if report is None:
+        return {
+            "report": None,
+            "note": "No eval report has been written on this deployment.",
+        }
+    return {"report": report}

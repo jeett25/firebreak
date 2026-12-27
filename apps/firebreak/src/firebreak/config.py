@@ -131,6 +131,9 @@ REPLAY_MODE = DEMO_MODE.lower() == "replay"
 # (answer from the file and never open a socket). Set per eval run, not in a deployment.
 CASSETTE_MODE = os.getenv("CASSETTE_MODE", "off").strip().lower()
 CASSETTE_PATH = os.getenv("CASSETTE_PATH", "/app/evals/cassettes/default.json")
+# Where the eval runner's reports are read from. Absent on a deployment that has never run
+# the suite, which `/agent/evals/latest` reports rather than failing on.
+EVAL_RESULTS_DIR = os.getenv("EVAL_RESULTS_DIR", "/app/evals/results")
 # Which graph a new run gets: `multi` (Commander plus specialists) or `single` (the baseline).
 GRAPH_VARIANT = _str("GRAPH_VARIANT", "multi")
 # The baseline's tool budget. It has every tool the four specialists have between them and one

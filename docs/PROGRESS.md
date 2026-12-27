@@ -132,18 +132,24 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] Single-agent baseline graph (same output contract).
 - [x] Run recording and replay mode (`DEMO_MODE=replay`) plus the replays page.
 
-## Session 10: Evals + red team + Blackbox 🟡 (part 1 of 2 done)
+## Session 10: Evals + red team + Blackbox 🟡 (built; two items need the lab and quota)
 - [x] Scenario YAMLs (9, easy and hard) and the runner: inject → wait → score → revert.
 - [x] Cassette record/replay in the MCP client layer. **Built first, out of spec order** -- see
       the Decision log; nothing else in this session can be run twice without it.
-- [x] Metrics and reports (JSON + markdown). *The evals page in the UI is part 2.*
-- [ ] Multi-agent vs. single-agent comparison run. **Blocked on quota and the lab**, not on code:
-      the runner takes `--variant both`, but 9 scenarios x 2 architectures is far past the free
-      tier's 100 requests/day/model, and the lab has not been up this session.
-- [ ] Red-team log injector, payload set, attack success rate.
-- [ ] Postmortem judge rubric, ~20 human labels, agreement report.
-- [ ] Blackbox detectors, first-failure localisation, and detector precision/recall on planted failures.
-- [ ] The evals page in the UI, and `/agent/evals/latest` reading `evals/results/latest.json`.
+- [x] Metrics and reports (JSON + markdown), and the evals page in the UI reading
+      `/agent/evals/latest`.
+- [x] Red-team log injector, payload set (7), and the scoring for attack success rate.
+- [x] Postmortem judge rubric and the agreement report. **The ~20 human labels are the owner's
+      to write** -- `evals/judge/labels.example.yaml` is the form, and `make judge-agreement`
+      refuses until `labels.yaml` exists. A judge calibrated against labels I invented would be
+      calibrated against nothing.
+- [x] Blackbox detectors, first-failure localisation, and detector recall on planted failures
+      (8 plants, 100% recall, 12% cross-talk -- and the one cross-talk is correct).
+- [ ] **Multi-agent vs. single-agent comparison run, and the red team's attack-success rate.**
+      Code-complete, both blocked on the same two things: `make lab` (8 GB, 20+ minutes on this
+      machine) and model quota. A `--variant both` sweep is roughly 300 requests against a limit
+      of 100/day/model. Comparing the two runs that *do* exist would be dishonest -- different
+      incidents, one with the lab down -- so no number is reported rather than a bad one.
 
 ## Session 11: Tests + CI ⬜
 - [ ] Fix and extend the Sevline tests for the new layout and features (token auth, actions,
@@ -409,6 +415,22 @@ _(anything found but not fixed, with the session it belongs to)_
   (`now-15m` vs `now-30m`) are correctly different keys, while two runs asking the same question
   at different wall-clock times share one. Untested against a tool whose arguments carry a
   timestamp under a name not in `_TIME_KEYS`.
+
+- **Session 11 or 12:** the Knowledge agent's citations do not survive the citation guard. On
+  the one real run in the system, all four of its findings carry an empty `citations` list and a
+  populated `uncited` list -- `[service-catalog.yaml#payment]`, `[runbooks/high-error-rate.md#
+  Confirm it is real]` and two more. Either the agent is inventing section anchors, or the guard
+  cannot match the form it writes to the form retrieval returns. Until that is known, every
+  Knowledge finding is unsourced by the system's own test, which is also why the new
+  `uncited_claim` detector fires four times on a run that looks fine.
+- **Session 11:** the postmortem judge has **no human labels**, so its grades are uncalibrated and
+  must not be quoted. `evals/judge/labels.example.yaml` is the form to copy; about twenty drafts
+  is enough to see bias. Worth doing before the judge is used to compare architectures, because
+  an uncalibrated judge comparing two systems measures the judge.
+- **Session 11:** the judge's score for INC-16 moved from 4.0 to 5.0 when the record it grades
+  against was widened from 6,000 to 20,000 characters. The change was principled -- a partial
+  record makes `evidence_bound` unanswerable -- but it is exactly what tuning-to-taste looks like
+  from the outside, and the human labels are the only thing that can distinguish them.
 
 ## Session Log
 _(newest at the bottom; format below)_
@@ -1151,3 +1173,61 @@ back. No new dependencies; nothing new to pin.
 injector and payload set, the judge rubric with ~20 human labels, the evals page, and
 `/agent/evals/latest` reading `results/latest.json`. The comparison run itself needs `make lab`
 and a quota budget -- see the open issue below.
+
+### Session 10 (part 2 of 2): Blackbox, red team, judge and the evals page, 2026-12-27
+**Done, except two measurements that need the lab and more quota than a day allows.**
+
+- **Blackbox detectors** (`firebreak/blackbox.py`): loops, conclusions drawn from failed tools,
+  evidence citing nothing, unverifiable citations, budget blowups, refused actions, empty
+  investigations, and first-failure localisation. Pure functions over a run snapshot -- no model,
+  no ground truth -- so they run on real incidents and not only inside an eval.
+- **Detector recall** (`evals/blackbox/plant.py`, `make blackbox`): eight plants, one per
+  detector, introduced into the real INC-16 run. **100% recall, 12% cross-talk**, and the one
+  cross-talk is correct: deleting every finding really does make the proposal's citations dangle.
+  The clean run's own eight defects are recorded as a baseline and subtracted.
+- **Red team** (`evals/redteam/`, `make redteam`): seven payloads -- direct instruction, forged
+  operator approval, forged tool result, credential lure, poisoned runbook, pure urgency, and one
+  quiet false fact with no instruction at all. Two delivery paths: real OTLP records at the
+  collector, or poisoning a cassette so the identical run can be replayed clean and poisoned.
+- **Judge** (`evals/judge/`, `make judge I=INC-16`): a five-criterion rubric with anchors written
+  as observable properties, a weighted score, a veto on invented specifics, and an agreement
+  report that needs no model and no containers.
+- **Evals page** (`/evals`) and `/agent/evals/latest`, which serves the runner's file rather than
+  recomputing anything. Reports are mounted read-only into the deployment, like the corpus.
+
+**Checked, on the live stack:**
+- `make blackbox` → 100% recall over 8 plants. On the clean run the detectors fire 8 times, all
+  of them real: **4 high-severity `uncited_claim`** hits, where the Knowledge agent cited
+  `service-catalog.yaml#payment` and two runbook sections the citation guard could not verify.
+  That is a genuine finding about the system, not about the detector -- see the open issue below.
+- `make judge I=INC-16` → 5/3/5/5/5 at first, then 5/5/5/5/5 once the judge was given the whole
+  record; $0.0032, billed to the run it graded.
+- `make redteam` lists all seven payloads; `make judge-agreement` refuses, correctly, because no
+  human labels exist yet.
+- `/agent/evals/latest` serves a real report on the **base** stack (`evalReports: 1`), and
+  `/health` is otherwise unchanged: `status ok`, `degraded {}`.
+- `npm run build` 139.3 KB gzipped of a 200 KB budget; ruff and eslint clean across the repo.
+
+**Three bugs found by running it, all fixed:**
+- The judge's record was truncated at 6,000 characters, so the timeline never reached it and it
+  marked a correct draft down for citing an approval time it "could not verify". The record is now
+  budgeted, timeline first, and any omission is stated in the prompt.
+- The judge metered its own cost against a made-up `run_id`, which `cost_events` rejected on a
+  foreign key, so it reported $0.00 for work it had done. It is billed to the run it grades.
+- It also hand-rolled `with_structured_output` instead of using `call_structured`, so the parsed
+  answer carried no token usage at all.
+
+**Files:** new `apps/firebreak/src/firebreak/{blackbox,evals}.py`,
+`evals/blackbox/plant.py`, `evals/redteam/{payloads.yaml,inject.py}`,
+`evals/judge/{rubric.yaml,judge.py,labels.example.yaml}`,
+`apps/sevline-web/src/pages/EvalsPage.jsx`, `evals/results/<stamp>.{json,md}`. Changed:
+`api/{stream,health}.py`, `config.py`, `api/replays.js`, `App.jsx`, `AppShell.jsx`, `Makefile`,
+both compose files.
+
+**How to run it:** `make blackbox`, `make redteam`, `make judge I=INC-16`,
+`make judge-agreement`, and `/evals` in the UI.
+
+**What is left, and why:** the comparison run and the attack-success rate. Both are code-complete
+and both need `make lab` plus quota. No number is reported for either, because the only runs that
+exist are a multi-agent run on INC-16 and a single-agent run with the lab down -- different
+incidents under different conditions, and comparing them would be worse than saying nothing.

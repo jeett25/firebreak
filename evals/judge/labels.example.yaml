@@ -1,0 +1,20 @@
+# Human grades, one block per draft. Copy to labels.yaml and fill it in.
+#
+# Grade the draft against rubric.yaml's anchors, not against your memory of the incident --
+# the judge is being measured on the same question you are answering, and if you answer a
+# different one the agreement number means nothing.
+#
+# About twenty drafts is enough to see whether the model is biased; fewer is enough to see
+# whether it is wildly wrong.
+
+- incident: INC-16
+  grader: priya
+  scores:
+    causally_correct: 5
+    evidence_bound: 4
+    timeline_usable: 5
+    impact_specific: 4
+    actions_owned: 3
+  note: >-
+    Optional. Worth writing when you disagreed with yourself, or when the draft was right for
+    the wrong reason -- those are the rows that explain a bad agreement score later.

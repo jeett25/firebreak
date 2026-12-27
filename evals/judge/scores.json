@@ -1,0 +1,22 @@
+[
+  {
+    "incident": "INC-16",
+    "scores": {
+      "causally_correct": 5,
+      "evidence_bound": 5,
+      "timeline_usable": 5,
+      "impact_specific": 5,
+      "actions_owned": 5
+    },
+    "weighted": 5.0,
+    "veto": [],
+    "justifications": {
+      "causally_correct": "The draft cites the paymentFailure feature flag being enabled to 100% as the cause, which matches the incident findings linking the flag change at 13:50:13 to the error\u2011rate spike.",
+      "evidence_bound": "All factual statements (flag change time, error\u2011ratio values, alert firing, disable action, verification, and resolution times) are directly traceable to timeline entries and findings in the incident record.",
+      "timeline_usable": "The draft\u2019s timeline lists the flag enable, alert fire, error\u2011ratio rise, flag disable, verification, and resolution, mirroring the incident timeline\u2019s key events.",
+      "impact_specific": "It specifies that payment attempts failed (100% error ratio) for about 12 minutes (13:50:31\u201114:01:31) and notes no other services were affected.",
+      "actions_owned": "Each action item names a concrete step, an owner (payment team, platform team, ops team, documentation team), and aims to prevent or mitigate similar incidents."
+    },
+    "usd": 0.0032
+  }
+]

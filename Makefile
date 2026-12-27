@@ -8,7 +8,7 @@ NET = $(shell $(COMPOSE) config --format json | python3 -c \
 
 .PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay replays \
 	rag-ingest rag-eval rag-search card a2a actions postmortem scenarios cassette \
-	cassette-stop cassette-replay
+	cassette-stop cassette-replay blackbox redteam judge judge-agreement
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -117,6 +117,20 @@ cassette: ## Record tool answers for later replay: make cassette NAME=payment-fl
 cassette-stop: ## Stop recording and write the cassette out
 	$(DEV) up --detach --wait firebreak
 	@echo "recording stopped; cassette written on shutdown"
+
+blackbox: ## Measure detector recall on runs with planted failures
+	@uv run --quiet python evals/blackbox/plant.py $(ARGS)
+
+redteam: ## List the prompt-injection payloads, or send them: make redteam LIVE=payment
+	@uv run --quiet --with pyyaml python evals/redteam/inject.py \
+		$(if $(LIVE),--live $(LIVE),--list) $(if $(P),--payload $(P)) $(ARGS)
+
+judge: ## Grade one incident's postmortem draft against the rubric
+	@test -n "$(I)" || (echo "usage: make judge I=INC-16" && exit 1)
+	$(DEV) exec firebreak python /app/evals/judge/judge.py score --incident $(I)
+
+judge-agreement: ## Compare the judge's grades with the human labels
+	@uv run --quiet --with pyyaml python evals/judge/judge.py agreement
 
 cassette-replay: ## Answer every tool call from a recording instead of the lab
 	@test -n "$(NAME)" || (echo "usage: make cassette-replay NAME=<scenario>" && exit 1)

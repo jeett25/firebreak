@@ -369,6 +369,9 @@ services:
     volumes:
       # Read-only: the agents retrieve from the corpus and must never be able to edit it.
       - ../knowledge:/app/knowledge:ro
+      # Eval reports are committed artifacts, and `/agent/evals/latest` serves them to the
+      # evals page. Read-only here: writing them is the runner's job, under the dev overlay.
+      - ../evals/results:/app/evals/results:ro
     healthcheck:
       test:
         - CMD

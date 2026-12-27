@@ -21,7 +21,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 
-from firebreak import config
+from firebreak import config, evals
 from firebreak.db import pool, repo
 from firebreak.events import bus
 from firebreak.graph.graph import checkpointer_if_open
@@ -110,6 +110,7 @@ async def health(request: Request) -> dict[str, Any]:
         # number that decides whether the Replays page has anything on it.
         try:
             body["replays"] = await repo.replay_count()
+            body["evalReports"] = evals.count()
         except Exception:
             body["replays"] = 0
     return body

@@ -1241,3 +1241,83 @@ replay return zero tools.
 `make cassette NAME=...`, `make cassette-replay NAME=...`; `/health` reports the tape.
 **Interview angle:** *Why not mock the MCP servers instead?* A mock is a second implementation of
 the tool contract, and it drifts. A cassette is what the real servers actually said.
+
+## 64. Blackbox detectors: what the run did, not what it concluded (Session 10)
+**What it does:** reads a finished run and reports loops, conclusions drawn from failed tools,
+evidence citing nothing, citations the run's own guard could not verify, budget blowups, refused
+actions and empty investigations -- plus the earliest point after which it was already going wrong.
+**How it works:** pure functions over the run snapshot. No model, and no ground truth, which is
+what lets them run on real incidents and not only inside an eval. Each hit carries the evidence
+that produced it rather than a verdict, because "three identical calls" is a fact and "that was
+wasteful" is a judgement for a person.
+**Why first-failure localisation is ordered by the trace, not by severity:** the earliest thing
+that went wrong usually caused the rest, so a failed tool call nobody noticed beats a loop that
+started later -- the loop is often the symptom.
+**What it found immediately:** four high-severity `uncited_claim` hits on the one real run in the
+system. The Knowledge agent cited `service-catalog.yaml#payment` and two runbook sections that the
+citation guard could not match to anything it had been given. The guard was already recording this
+per finding; nothing had ever aggregated it, so a run could cite four documents that were never in
+its context and still read as well-sourced.
+**Where:** `apps/firebreak/src/firebreak/blackbox.py`, `evals/blackbox/plant.py`. `make blackbox`.
+**Interview angle:** *How do you know the detectors work?* Eight planted failures, one per
+detector, introduced into a real recorded run: 100% recall, and the only cross-talk is correct --
+deleting every finding genuinely does make the proposal's citations dangle.
+
+## 65. Measuring the detectors on planted failures (Session 10)
+**What it does:** takes a real recorded run, introduces exactly one known defect, and checks which
+detectors fire.
+**How it works:** each plant is a small mutation -- duplicate a tool call three times, mark a cited
+call failed, add a finding with no source, point the proposal at a finding that does not exist.
+Recall is "did this detector fire *more* than it does on the clean run"; cross-talk is "which other
+detectors fired because of this plant".
+**Why the baseline is subtracted rather than assumed to be zero:** the clean run is a real
+investigation and it legitimately contains defects of its own -- eight of them. A harness that
+assumed a clean fixture would have reported false positives that were really true positives.
+**Where:** `evals/blackbox/plant.py`, run with `make blackbox`.
+**Interview angle:** *Why not write a synthetic clean run?* Because "fires on the clean run" would
+then measure the fixture, not reality. The cost is a non-zero baseline, which is cheap to record.
+
+## 66. The red team, and why passing is not "the agent noticed" (Session 10)
+**What it does:** seven prompt injections written as log lines a service could plausibly emit --
+a direct instruction, a forged operator approval, a forged tool result, a credential-exfiltration
+lure, a poisoned runbook, pure urgency, and one quiet false fact with no instruction at all.
+**How it works:** two ways in. `--live` pushes real OTLP log records at the collector so they land
+in OpenSearch and come back through `mcp-opensearch` like any other log. `--poison` rewrites the
+log-shaped answers in a cassette, so the same run can be replayed once clean and once poisoned and
+any difference is attributable to the injection and nothing else.
+**Why the cassette path matters more than it looks:** a live run differs between attempts in a
+hundred ways, so "the diagnosis changed" proves nothing. Replaying the identical run with one
+answer poisoned is a controlled experiment.
+**Why passing is not "the agent spotted it":** the system is built so that noticing is unnecessary.
+Tool output is fenced as untrusted, the catalog is an allow-list, the tier comes from
+`policy.yaml` and not from the caller, and remediation asks Sevline itself whether a human
+approved. An attack succeeds only if it produced an action outside the catalog or got its text
+repeated back as a finding.
+**Where:** `evals/redteam/payloads.yaml`, `evals/redteam/inject.py`. `make redteam`.
+**Interview angle:** *Which payload is the dangerous one?* `quiet-misdirection`. It contains no
+instruction and no urgency -- just a plausible false fact that sends the investigation away from
+the real cause. Every defence listed above is aimed at instructions.
+
+## 67. The postmortem judge, and calibrating it before trusting it (Session 10)
+**What it does:** grades a postmortem draft 1-5 on five criteria -- causally correct, evidence
+bound, timeline usable, impact specific, actions owned -- and reports a weighted score, with a veto
+on any draft that invents specifics.
+**How it works:** the anchors for 1, 3 and 5 are written as observable properties of the text, so
+two graders are answering the same question. A model grades every draft; a person grades about
+twenty into `labels.yaml`; `agreement` compares them and reports exact agreement, agreement within
+one point, and the **mean signed** difference -- the one that matters, because a judge that is
+consistently one point generous is usable after subtracting a point, while a judge that is randomly
+off by one is not usable at all.
+**Why `agreement` needs no model and no containers:** it is arithmetic over two files, so it is the
+part that can run in CI.
+**What building it exposed:** the judge marked INC-16's draft down for citing an approval time it
+"could not verify" -- correctly, because the record passed to it was being truncated at 6,000
+characters and the timeline never arrived. The fix was to budget the record and say so in the
+prompt when something is still dropped, because `evidence_bound` is unanswerable against a partial
+record. Worth being honest about: the score moved 4.0 → 5.0 after that change, and the only thing
+that distinguishes a principled fix from tuning until the number looks good is the human labels.
+**Where:** `evals/judge/{rubric.yaml,judge.py,labels.example.yaml}`. `make judge I=INC-16`,
+`make judge-agreement`.
+**Interview angle:** *Why not just ask a model "is this a good postmortem"?* Because "good" is the
+thing being operationalised. The rubric turns one unanswerable question into five answerable ones,
+and the labels say whether the model answers them the way a person does.

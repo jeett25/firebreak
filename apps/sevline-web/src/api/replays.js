@@ -41,3 +41,20 @@ export function useReplay(id) {
     retry: false,
   });
 }
+
+/**
+ * The newest eval report. Lives here rather than in its own file because it reaches Firebreak
+ * through the same unauthenticated-by-Caddy `/agent` path and the same error convention.
+ *
+ * A deployment that has never run the suite answers `{report: null}` with a note, which is a
+ * result rather than an error: the page says so instead of showing a failure.
+ */
+export function useLatestEval() {
+  return useQuery({
+    queryKey: ['evals', 'latest'],
+    queryFn: () => agent('/evals/latest'),
+    // A report is written by a person running the suite, so there is nothing to poll for.
+    staleTime: 60_000,
+    retry: false,
+  });
+}

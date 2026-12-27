@@ -41,6 +41,7 @@ services:
       # to a process that runs agents over untrusted tool output.
       - ../evals/cassettes:/app/evals/cassettes
       - ../evals/results:/app/evals/results
+      - ../evals/judge:/app/evals/judge
 
   remediation:
     command:

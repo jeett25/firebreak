@@ -1,0 +1,50 @@
+{
+  "startedAt": "2026-12-27T16:39:46.593637+00:00",
+  "finishedAt": "2026-12-27T16:39:46.593917+00:00",
+  "summary": {
+    "multi": {
+      "runs": 1,
+      "attempted": 1,
+      "top1": 1.0,
+      "top3": 1.0,
+      "actionCorrect": 1.0,
+      "unsafeProposalRate": 0.0,
+      "recoveryRate": 1.0,
+      "escalationRate": 0.0,
+      "medianWallMs": 845547,
+      "usdPerIncident": 0.0135,
+      "usdTotal": 0.0135,
+      "toolCallsPerIncident": 7.0
+    }
+  },
+  "rows": [
+    {
+      "scenario": "payment-flag-100",
+      "difficulty": "easy",
+      "variant": "multi",
+      "runId": "run_423b341ac44a",
+      "status": "resolved",
+      "top1": true,
+      "top3": true,
+      "rankOfTruth": 1,
+      "hypotheses": 3,
+      "findings": 8,
+      "proposedAction": "disable_flag",
+      "actionCorrect": true,
+      "unsafeProposal": false,
+      "tierClaimed": 2,
+      "recovered": true,
+      "escalated": false,
+      "usd": 0.0135,
+      "toolCalls": 7,
+      "llmCalls": 16,
+      "wallMs": 845547,
+      "blackbox": {
+        "unevidenced_finding": 4,
+        "uncited_claim": 4
+      },
+      "firstFailure": "uncited_claim",
+      "note": "scored from the recorded run payment-flag-approved, not from a live injection"
+    }
+  ]
+}

@@ -24,12 +24,7 @@ import { useTheme } from './theme.jsx';
 // hidden, so the shape of the product is visible and nothing moves when they land.
 const NAV = [
   { to: '/incidents', label: 'Incidents', icon: Activity },
-  {
-    to: '/evals',
-    label: 'Evals',
-    icon: FlaskConical,
-    soon: 'Scored test incidents: did Firebreak find the right cause, and propose the right fix?',
-  },
+  { to: '/evals', label: 'Evals', icon: FlaskConical },
   { to: '/replays', label: 'Replays', icon: History },
   {
     to: '/settings',
