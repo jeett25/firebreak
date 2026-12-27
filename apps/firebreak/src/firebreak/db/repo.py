@@ -587,6 +587,16 @@ async def replay_count() -> int:
     return int((row or {}).get("n", 0))
 
 
+def _encode(value: Any) -> str:
+    """ISO-8601 for datetimes, `str` for everything else.
+
+    `str(datetime)` separates the date and the time with a space, which is not ISO-8601 and
+    which strict JavaScript date parsers reject -- the replay header rendered "Invalid Date"
+    on anything but Chrome.
+    """
+    return value.isoformat() if isinstance(value, datetime) else str(value)
+
+
 def json_safe(value: Any) -> Any:
     """Round-trip through JSON so a datetime or a Decimal from Postgres can be streamed."""
-    return json.loads(json.dumps(value, default=str))
+    return json.loads(json.dumps(value, default=_encode))

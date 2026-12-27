@@ -80,11 +80,20 @@ export function useReplayPlayer(bundle) {
   const state = useMemo(() => {
     const applied = timed.slice(0, index).reduce(runReducer, EMPTY);
     if (!finished) return applied;
-    // One thing the event log cannot carry: an escalation, which the graph records on the run
-    // but never publishes as an event. It belongs to the ending, so it is merged exactly when
-    // the ending has played — the same instant the final `run` event lands.
+    // Two things the event log cannot carry on its own, both merged exactly when the ending
+    // has played — the same instant the final `run` event lands.
+    //
+    //  - the escalation, which the graph records on the run but never publishes as an event.
+    //  - the final cost. A run that paused for an approval resumed in a second process, whose
+    //    meter started at zero, so recordings made before that was fixed end on a cost event
+    //    reading $0.00. The run row's total is summed from `cost_events` and is right for
+    //    every recording, old or new.
     const run = bundle?.run ?? {};
-    return { ...applied, escalation: run.escalation ?? applied.escalation };
+    return {
+      ...applied,
+      escalation: run.escalation ?? applied.escalation,
+      cost: { ...applied.cost, ...(run.cost ?? {}) },
+    };
   }, [timed, index, finished, bundle]);
 
   const seek = useCallback((ms) => setClock(Math.max(0, Math.min(duration, ms))), [duration]);

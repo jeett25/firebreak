@@ -94,7 +94,7 @@ export function ReplaysPage() {
                   {replay.findings}
                 </Td>
                 <Td align="right" className="mono text-sm text-muted">
-                  {replay.events}
+                  {replay.eventCount}
                 </Td>
                 <Td align="right" className="mono text-sm">
                   {formatElapsed(replay.durationMs)}

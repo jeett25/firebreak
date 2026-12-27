@@ -104,7 +104,7 @@ async def record(
         "id": identifier,
         "runId": run_id,
         "title": title or run["title"],
-        "events": len(document["events"]),
+        "eventCount": len(document["events"]),
         "published": published,
     }
 
@@ -122,7 +122,10 @@ def as_listed(row: dict[str, Any]) -> dict[str, Any]:
             "headline": row["headline"],
             "scenarioId": row["scenario_id"],
             "durationMs": row["duration_ms"],
-            "events": row["event_count"],
+            # `eventCount`, never `events`: the bundle's `events` is the event *array*, and a
+            # field whose type depends on which endpoint served it is how the replay page came
+            # to render a list of event objects as a React child.
+            "eventCount": row["event_count"],
             "findings": row["finding_count"],
             "usd": round(float(row["usd"]), 4),
             "published": row["published"],
@@ -178,7 +181,7 @@ async def import_document(document: dict[str, Any]) -> dict[str, Any]:
         bundle=bundle,
         published=bool(document.get("published", True)),
     )
-    return {"id": identifier, "events": len(bundle.get("events") or [])}
+    return {"id": identifier, "eventCount": len(bundle.get("events") or [])}
 
 
 def _read_document(path: str) -> dict[str, Any]:
@@ -216,7 +219,7 @@ async def _main() -> int:
                 flag = " " if row["published"] else "-"
                 print(
                     f"{flag} {row['id']:<28} {row['incident']:<8} {row['variant']:<6} "
-                    f"{row['events']:>4} events  {row['title'][:48]}"
+                    f"{row['eventCount']:>4} events  {row['title'][:48]}"
                 )
             return 0
         if command == "record" and len(args) >= 2:

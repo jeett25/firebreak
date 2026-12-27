@@ -153,6 +153,19 @@ function Sidebar() {
   );
 }
 
+/**
+ * One breadcrumb's text.
+ *
+ * The last segment of a URL is an identifier, not a word, so capitalising it produces things
+ * like "Payment-flag-approved". An incident's id is a Mongo ObjectId and a replay's is a slug,
+ * and neither is worth showing: both pages carry the real title in their own header.
+ */
+function crumbLabel(crumb, parent) {
+  if (/^[a-f0-9]{24}$/.test(crumb)) return 'Incident';
+  if (parent === 'replays') return 'Replay';
+  return capitalise(crumb);
+}
+
 function TopBar({ theme, onToggleTheme, onOpenPalette }) {
   const { user, logout } = useAuth();
   const { pathname } = useLocation();
@@ -165,7 +178,7 @@ function TopBar({ theme, onToggleTheme, onOpenPalette }) {
           <span key={i} className="flex items-center gap-1.5">
             {i > 0 && <ChevronRight className="size-3 text-subtle" strokeWidth={1.5} aria-hidden />}
             <span className={i === crumbs.length - 1 ? 'text-ink' : 'text-muted'}>
-              {/^[a-f0-9]{24}$/.test(crumb) ? 'Incident' : capitalise(crumb)}
+              {crumbLabel(crumb, crumbs[i - 1])}
             </span>
           </span>
         ))}

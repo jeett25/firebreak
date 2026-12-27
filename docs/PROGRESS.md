@@ -348,11 +348,21 @@ _(anything found but not fixed, with the session it belongs to)_
   3,000, and its judge step from full passages to a digest, to stop it hitting the ceiling behind
   the other three. Any fifth specialist needs the same arithmetic done for it.
 
-- **Session 10:** the replays page and the replay player have **never been opened in a browser**.
-  The Chrome extension was not connected on either day this was tried. Everything they read was
-  checked at the API (`/agent/replays`, `/agent/replays/{id}`) and the bundle builds, so this is a
-  rendering and layout check, not a wiring one -- but it is unchecked, and DESIGN.md compliance on
-  two new pages has not been looked at by anybody.
+- **Session 10:** the incident page can show **two proposed-fix cards stacked**, one per run, when
+  an incident has been investigated more than once -- seen on INC-16, where the first run's approved
+  `disable_flag` sits above a second run's identical proposal marked "expired before anyone answered
+  it". Both are true, but the page gives no sign that they belong to different runs, and the older
+  one is the one that was acted on. The card should either be scoped to the newest run or say which
+  run proposed it. Related to the `aiStatus` note above, and both want fixing together.
+- **Session 10 or 12:** the approval card renders the **dry run as a raw JSON blob**, pretty-printed
+  and scrolling, in the middle of an otherwise written page. It carries real information (the
+  preconditions, the verification query, the undo) and a human does read it before approving, so it
+  cannot just be hidden -- but a table of four named rows would say the same thing without looking
+  like a debugger.
+- **Session 10:** finding bodies state times the agent wrote in **UTC** ("from 13:50:31") while the
+  finding's own title is rendered in the **viewer's local zone** ("from 7:20:31 PM"), so one card
+  shows the same instant twice in two zones. The prompt rule that specialists write full ISO-8601
+  instants is what makes this fixable: the UI could parse and localise them rather than print them.
 - **Session 10:** the postmortem's quality depends entirely on **which run** it is written from,
   which is now a heuristic. INC-16 has three runs; written from the newest (which escalated on a
   later alert) the draft blamed "a code-level token validation bug" and never mentioned the flag,
@@ -1027,5 +1037,27 @@ accepting it teaches the corpus, and the whole run can be replayed on a host wit
 `make replay R=<run id> ID=<slug> TITLE="..."`. `GRAPH_VARIANT=single` in `infra/.env` switches the
 architecture; `DEMO_MODE=replay` makes the deployment read-only. No new dependencies were pinned.
 
-**Left undone:** nobody has opened `/replays` in a browser (the Chrome extension would not connect),
-and `/agent/evals/latest` is still a stub for Session 10.
+**Checked in a browser** (the owner drove it; the Chrome extension would not connect for me):
+`/replays` lists one recording and hides the other; the player autoplays, steps, scrubs, takes all
+four speeds, and reads "41/73 · 1x · 2m 38s into the run" against a header saying the run really
+took 14m 6s; the cost strip lands on $0.0135; the postmortem draft renders with its timeline, root
+cause and impact; and with `firebreak` stopped, `/replays` says "Could not load the recordings.
+Sevline is unaffected" while the tracker keeps working.
+
+**Four bugs the browser found, three of them fixed here:**
+- `events` meant a **count** in the list payload and the event **array** in the bundle, so the
+  replay page handed React 73 objects as a child (minified error #31) and the route went blank.
+  The list payload is `eventCount` now; the bundle keeps `events` for the array.
+- `json_safe` emitted `str(datetime)`, which separates date and time with a space and is not
+  ISO-8601. Chrome parses it, stricter parsers return `Invalid Date`. Now `isoformat()`, which
+  changes every timestamp Firebreak serves. The INC-16 recording was re-made to pick it up.
+- The **cost strip dropped to $0.00 at the end of every approved run**, in the live UI as well as
+  in replays: a run that pauses for a human resumes in a new process whose meter starts at zero,
+  and its last cost event published zeros over the real figure. The resumed half was also getting
+  a fresh full budget. The meter is seeded from `cost_events` on resume; the wall clock is
+  deliberately not carried over, since hours spent waiting for an approver is not time worked.
+  The player also merges the run's final cost when playback ends, which fixes old recordings.
+- The breadcrumb title-cased the URL slug into "Payment-flag-approved". It says "Replay" now, the
+  way an ObjectId already said "Incident".
+
+**Left undone:** `/agent/evals/latest` is still a stub for Session 10.

@@ -199,6 +199,18 @@ class Runner:
     async def _supervise(self, run_id: str, resume: dict[str, Any] | None = None) -> None:
         meter = Meter(run_id=run_id)
         run_row = await repo.get_run(run_id)
+        # A run that paused for a human resumes here in a *new* process with a new meter. Left
+        # at zero it published a cost event of $0.00 as its last word, so the UI's cost strip
+        # dropped to nothing at the exact moment the run finished -- and, worse, the resumed
+        # half got a fresh full budget. The spend so far is summed from `cost_events`, which is
+        # the cumulative record. The wall clock is deliberately *not* carried over: the hours
+        # an approval spent waiting for somebody to wake up are not time the agents worked.
+        if resume is not None:
+            spent = await repo.cost_total(run_id)
+            meter.spend.tokens_in = int(spent["tokens_in"])
+            meter.spend.tokens_out = int(spent["tokens_out"])
+            meter.spend.usd = float(spent["usd"])
+            meter.spend.calls = int(spent["calls"])
         variant = (run_row or {}).get("variant") or "multi"
         try:
             context = await self._context(meter, variant)
