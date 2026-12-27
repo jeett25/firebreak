@@ -51,14 +51,30 @@ class Runner:
         self.registry = registry
         self.sevline = sevline
         self.remediation = remediation
-        self._graph: Any = None
+        # One compiled graph per variant. Both are built at startup: compiling is cheap, and
+        # discovering that the baseline graph does not compile when the first eval run needs
+        # it would be discovering it at the worst moment.
+        self._graphs: dict[str, Any] = {}
         self._running: dict[str, asyncio.Task] = {}
         self._queued: dict[str, asyncio.Task] = {}
         self._slots: asyncio.Semaphore | None = None
 
     async def prepare(self) -> None:
         checkpointer = await open_checkpointer()
-        self._graph = build_graph(checkpointer)
+        self._graphs = {
+            "multi": build_graph(checkpointer, "multi"),
+            "single": build_graph(checkpointer, "single"),
+        }
+
+    def graph_for(self, variant: str | None) -> Any:
+        """The graph a run asked for. An unknown variant gets the multi-agent one, loudly."""
+        name = (variant or "multi").lower()
+        if name not in self._graphs and name:
+            logger.warning(
+                "unknown graph variant; using the multi-agent graph",
+                extra={"fields": {"variant": name}},
+            )
+        return self._graphs.get(name) or self._graphs.get("multi")
 
     def _slot_gate(self) -> asyncio.Semaphore:
         # Lazily, because a semaphore binds to the running loop.
@@ -101,7 +117,7 @@ class Runner:
         results come from the checkpoint, not from the models again. That is the whole reason
         a human can take two hours to answer and the run costs nothing while they do.
         """
-        if self._graph is None:
+        if not self._graphs:
             logger.error(
                 "cannot resume: the graph is not built", extra={"fields": {"run_id": run_id}}
             )
@@ -182,8 +198,10 @@ class Runner:
 
     async def _supervise(self, run_id: str, resume: dict[str, Any] | None = None) -> None:
         meter = Meter(run_id=run_id)
+        run_row = await repo.get_run(run_id)
+        variant = (run_row or {}).get("variant") or "multi"
         try:
-            context = await self._context(meter)
+            context = await self._context(meter, variant)
         except ModelUnavailable as exc:
             # No key, no provider: say so on the incident rather than failing quietly. This
             # is the first thing an owner hits on a fresh checkout, so it is worth a
@@ -223,7 +241,7 @@ class Runner:
         )
         try:
             with tracing.run_span(run_id):
-                result = await self._graph.ainvoke(
+                result = await self.graph_for(variant).ainvoke(
                     payload,
                     config={"configurable": {"thread_id": run_id}, "recursion_limit": 40},
                     context=context,
@@ -263,19 +281,28 @@ class Runner:
                 f"Firebreak's investigation failed and stopped: {type(exc).__name__}: {exc}"[:2000],
             )
 
-    async def _context(self, meter: Meter) -> RunContext:
-        commander = build_chat_model(config.COMMANDER_MODEL)
+    async def _context(self, meter: Meter, variant: str = "multi") -> RunContext:
+        """The per-run clients.
+
+        The baseline runs every phase on one model (`BASELINE_MODEL`), because it is meant to
+        be one agent: letting it borrow the larger Commander model for its synthesis while the
+        specialists used the smaller one would mean the comparison measured two differences at
+        once, and only one of them is the architecture.
+        """
+        commander_name = (
+            config.BASELINE_MODEL if variant == "single" else config.COMMANDER_MODEL
+        )
+        specialist_name = config.BASELINE_MODEL if variant == "single" else config.SPECIALIST_MODEL
+        commander = build_chat_model(commander_name)
         specialist = (
-            commander
-            if config.SPECIALIST_MODEL == config.COMMANDER_MODEL
-            else build_chat_model(config.SPECIALIST_MODEL)
+            commander if specialist_name == commander_name else build_chat_model(specialist_name)
         )
         return RunContext(
             meter=meter,
             commander_model=commander,
             specialist_model=specialist,
-            commander_model_name=config.COMMANDER_MODEL,
-            specialist_model_name=config.SPECIALIST_MODEL,
+            commander_model_name=commander_name,
+            specialist_model_name=specialist_name,
             registry=self.registry,
             sevline=self.sevline,
             remediation=self.remediation,

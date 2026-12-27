@@ -82,15 +82,25 @@ async def run_specialist(
     run_id: str,
     context: dict[str, Any],
     step_id: str,
+    brief: str | None = None,
+    max_calls: int | None = None,
+    label: str | None = None,
 ) -> SpecialistResult:
     """Investigate, then report. Never raises for a model or tool failure: a specialist that
     fails returns an empty report with the reason, because one broken specialist must not
-    take the run down with it."""
-    label = {
+    take the run down with it.
+
+    `brief`, `max_calls` and `label` are overridable because the single-agent baseline is the
+    same two-phase machine with a different brief and a larger budget (see `baseline.py`).
+    Sharing the function rather than copying it is what makes the comparison mean something:
+    if the baseline loses, it is not because its loop was a worse loop.
+    """
+    label = label or {
         "metrics": "Measuring the symptom",
         "tracelog": "Reading traces and logs",
         "change": "Checking what changed",
     }.get(agent, f"Running {agent}")
+    budget = config.AGENT_MAX_TOOL_CALLS if max_calls is None else max_calls
 
     await bus.publish(
         run_id, "step", {"id": step_id, "agent": agent, "label": label, "status": "running"}
@@ -100,7 +110,7 @@ async def run_specialist(
     phase = ToolPhase()
     try:
         system = specialist_system(
-            agent, SPECIALIST_BRIEFS.get(agent, ""), config.AGENT_MAX_TOOL_CALLS
+            agent, brief if brief is not None else SPECIALIST_BRIEFS.get(agent, ""), budget
         )
         phase = await run_tools(
             meter=meter,
@@ -111,7 +121,7 @@ async def run_specialist(
             run_id=run_id,
             tools=tools,
             messages=[SystemMessage(content=system), HumanMessage(content=_brief(context))],
-            max_calls=config.AGENT_MAX_TOOL_CALLS,
+            max_calls=budget,
             server_of=server_of,
         )
         report = await call_structured(

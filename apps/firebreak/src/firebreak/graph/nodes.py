@@ -19,7 +19,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Send
 
 from firebreak import config
-from firebreak.agents import commander
+from firebreak.agents import baseline, commander
 from firebreak.agents.knowledge import AGENT as AGENT_KNOWLEDGE
 from firebreak.agents.knowledge import run_knowledge
 from firebreak.agents.models import BudgetExceeded, ModelUnavailable
@@ -259,6 +259,64 @@ async def specialist(task: SpecialistTask, runtime: Runtime[RunContext]) -> dict
         "specialist_summaries": [
             {
                 "agent": agent,
+                "summary": result.summary,
+                "noEvidenceReason": result.no_evidence_reason,
+                "error": result.error,
+                "toolCalls": len(result.tool_call_ids),
+            }
+        ],
+    }
+
+
+async def investigate(state: IncidentState, runtime: Runtime[RunContext]) -> dict[str, Any]:
+    """The single-agent baseline's one investigating node (PROJECT.md section 8.4).
+
+    It stands where `plan` plus the fan-out plus four specialists stand in the multi-agent
+    graph, and it is the only place the two graphs differ. Everything downstream -- the
+    ranking, the proposal, the approval tail -- is shared, which is what makes the comparison
+    a comparison of architectures rather than of pipelines.
+
+    Its findings are persisted and queued exactly as a specialist's are, so a baseline run
+    looks the same on the incident page and in the eval report.
+    """
+    run_id = state["run_id"]
+    ctx = runtime.context
+    step_id = "s-baseline"
+    tools = await ctx.registry.for_agent(baseline.AGENT)
+    result = await baseline.run_baseline(
+        meter=ctx.meter,
+        model=ctx.specialist_model,
+        model_name=ctx.specialist_model_name,
+        tools=tools,
+        server_of=ctx.registry.server_of,
+        run_id=run_id,
+        context=state["context"],
+        step_id=step_id,
+        corpus_root=config.KNOWLEDGE_ROOT,
+    )
+    for finding in result.findings:
+        await repo.save_finding(finding, run_id)
+        await bus.publish(run_id, "finding", finding)
+        await writes.queue_finding(run_id, finding)
+
+    # A plan is published even though the baseline makes none, because the UI's panel leads
+    # with it and a blank where the plan goes reads as a run that failed before it started.
+    # It says what actually happened rather than inventing a plan after the fact.
+    plan_payload = {
+        "summary": "Single-agent baseline: one agent with every tool, no plan and no fan-out.",
+        "steps": [f"{len(tools) + 1} tools available", result.summary or "investigating"],
+        "dispatched": [baseline.AGENT],
+    }
+    await repo.update_run(run_id, plan=plan_payload)
+    await bus.publish(run_id, "plan", plan_payload)
+
+    return {
+        "plan": plan_payload,
+        "dispatched": [baseline.AGENT],
+        "findings": result.findings,
+        "specialist_summaries": [
+            {
+                "agent": baseline.AGENT,
                 "summary": result.summary,
                 "noEvidenceReason": result.no_evidence_reason,
                 "error": result.error,

@@ -27,6 +27,10 @@ accident:
 
 A delivery that passes all four and finds no paused run is answered 204 and logged, not
 retried: the run has already been decided, or never existed, and neither improves with time.
+
+Two more Sevline events arrive here and start work rather than resuming it (Session 9): an
+incident moving to `resolved` triggers the postmortem draft, and an accepted draft is indexed
+into the knowledge corpus. See `_handle_lifecycle`.
 """
 
 from __future__ import annotations
@@ -159,6 +163,53 @@ async def _confirm(
     return True, recorded, action
 
 
+async def _handle_lifecycle(
+    svc: Services, event: str, delivery_id: str, payload: dict[str, Any]
+) -> None:
+    """The events that do not resume a run but do start work of their own (Session 9).
+
+    Neither of these trusts the body any more than the decision path does. The webhook says
+    "this incident was resolved" or "somebody accepted the draft"; both handlers then read the
+    incident back from Sevline and decide from the record -- the postmortem writer refuses if
+    a draft has already been accepted or a human has already written the postmortem, and the
+    learner refuses to index anything nobody has accepted. So a forged body that somehow
+    passed the signature can at worst cause a read.
+
+    Scheduled rather than awaited: a model call takes tens of seconds and Sevline retries a
+    delivery it has not had a 2xx for, so waiting here would produce a second draft of the
+    same incident.
+    """
+    incident_id = str(payload.get("incidentId", ""))
+    if event == "incident.status_changed" and str(payload.get("to", "")) == "resolved":
+        if svc.postmortem is None or not incident_id:
+            logger.info(
+                "resolved incident, but no postmortem writer is available",
+                extra={"fields": {"delivery": delivery_id, "incident": incident_id}},
+            )
+            return
+        logger.info(
+            "incident resolved: drafting a postmortem",
+            extra={"fields": {"delivery": delivery_id, "incident": incident_id}},
+        )
+        svc.postmortem.schedule(incident_id)
+        return
+
+    if event == "postmortem_draft.accepted":
+        if svc.learner is None or not incident_id:
+            return
+        logger.info(
+            "postmortem accepted: indexing it into the corpus",
+            extra={"fields": {"delivery": delivery_id, "incident": incident_id}},
+        )
+        svc.learner.schedule(incident_id)
+        return
+
+    logger.info(
+        "sevline webhook with nothing to do",
+        extra={"fields": {"event": event, "delivery": delivery_id}},
+    )
+
+
 @router.post("/sevline", status_code=status.HTTP_204_NO_CONTENT)
 async def receive_sevline_webhook(
     request: Request,
@@ -200,10 +251,7 @@ async def receive_sevline_webhook(
 
     verdict = DECIDING_EVENTS.get(x_sevline_event)
     if verdict is None:
-        logger.info(
-            "sevline webhook with nothing to resume",
-            extra={"fields": {"event": x_sevline_event, "delivery": x_sevline_delivery}},
-        )
+        await _handle_lifecycle(svc, x_sevline_event, x_sevline_delivery, payload)
         return
 
     action_id = str(payload.get("actionId", ""))

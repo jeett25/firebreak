@@ -1044,3 +1044,122 @@ at the moment it matters.
 **Interview angle:** *Why not one token with both scopes?* Because the scopes are the point. The
 interesting failure is "the agent was compromised"; the response is to revoke the agent, and that
 must leave the approval check standing.
+
+## 54. The postmortem is triggered by the incident, not by the run (Session 9)
+**What it does:** writes the first draft of an incident's postmortem into Sevline, for a human to
+edit and save under their own name.
+**How it works:** Sevline already sends a signed `incident.status_changed` webhook. When it says
+`to: resolved`, Firebreak schedules one schema-constrained model call over the run (plan, findings,
+hypotheses, the action and what became of it) plus the incident's own timeline, and queues the
+result through the outbox.
+**Why this design:** the postmortem is about the incident, and the incident outlives the run. A run
+that escalated with a diagnosis is often followed by a person fixing the thing, so a draft written
+at the end of the run would state that the cause was never acted on. Waiting for `resolved` means
+both halves of the story are in the record.
+**Three guards:** it refuses when a responder has already accepted a draft, when a human has already
+written the postmortem, and when there is no run at all -- the last because an agent writing a
+postmortem from an empty record is writing fiction.
+**Where:** `apps/firebreak/src/firebreak/postmortem.py`, `agents/postmortem.py`, `api/webhooks.py`.
+**See it working:** `make postmortem I=INC-16`, then the Postmortem tab on the incident.
+**Interview angle:** *Why not make it a node in the graph?* Because the graph ends when the run
+ends, and the thing worth writing about often happens afterwards. Tying it to the record rather than
+to the process also means a human-only incident can get a draft, and a re-opened one can get a
+second.
+
+## 55. A draft is not a postmortem (Session 9)
+**What it does:** keeps the agent's text and the human's text in two different fields, with an
+explicit act of acceptance between them.
+**How it works:** `postmortemDraft` is its own subdocument. Accepting it records who accepted it and
+fills the editor; saving is a separate write to `postmortem`, by a responder, and only that write
+satisfies Sevline's SEV1/SEV2 close rule.
+**Why this design:** a close rule that an agent can satisfy is not a close rule. The draft exists to
+save a person twenty minutes of typing, not to remove them from the loop.
+**What was wrong until this session:** the draft write `$set` the whole subdocument, so re-drafting
+an incident silently cleared the `acceptedBy`/`acceptedAt` a responder had recorded on it. It now
+sets the content fields individually and refuses outright to replace a draft that has been accepted.
+**Where:** `apps/sevline-api/src/services/incidentService.js`, `apps/sevline-web/src/components/
+PostmortemForm.jsx`, `components/postmortem/DraftDiff.jsx`.
+**Interview angle:** *Why keep a word-level diff between the draft and the human version?* It is the
+only honest measure of how good the draft was, and in Session 10 it is also how the postmortem judge
+is calibrated against real edits.
+
+## 56. The learning loop: an accepted postmortem joins the corpus (Session 9)
+**What it does:** turns a postmortem a responder stood behind into a retrievable document, so the
+next similar incident finds it.
+**How it works:** on `postmortem_draft.accepted`, the incident is read back from Sevline, rendered as
+a markdown document with front matter (`doc_type: postmortem`, the service, the date), and pushed
+through exactly the chunk/embed/upsert path the runbooks use. The source path is
+`postmortems/INC-16.md` -- a file that does not exist, chosen because `source` is what a citation
+shows a responder.
+**Why this design:** reusing the file pipeline means postmortems cannot drift from runbooks in how
+they are chunked, embedded or cited. And only *accepted* text is learned from: feeding an agent its
+own unreviewed draft back as knowledge is how a system convinces itself of a guess.
+**The bug this would have caused:** the file ingest used to delete "every chunk whose source is not
+in this directory", which on the next restart would have deleted every postmortem. `drop_missing`
+now takes `keep_prefixes`, and each namespace prunes only its own.
+**Where:** `apps/firebreak/src/firebreak/rag/learn.py`, `rag/{ingest,store}.py`.
+**See it working:** accept a draft, then `make rag-search Q="payment flag" ` -- the citation is
+`postmortems/INC-NN.md#Root cause`.
+**Interview angle:** *What stops this becoming a feedback loop?* The human acceptance, and nothing
+else. That is why the gate is acceptance rather than, say, "the run verified its fix".
+
+## 57. The single-agent baseline (Session 9)
+**What it does:** runs the same incident with one agent that has every tool, so the multi-agent
+architecture can be measured against something instead of asserted.
+**How it works:** `variant` on the run row picks the graph. The baseline's graph is the same graph
+with its head replaced: `open_run -> investigate -> synthesise`, where the other has
+`open_run -> plan -> fan out -> synthesise`. The investigating node calls the same
+`run_specialist` machine with a different brief, the four specialists' combined tool budget, and
+every MCP tool plus retrieval exposed as a tool.
+**Why this design:** everything that is not the architecture is held constant -- the untrusted-output
+fence, the truncation, the citation guard, the ranking, the catalog validation, the approval tail.
+If the baseline loses, it must not be because its loop was a worse loop. It also runs every phase on
+one model, so the comparison is not secretly about who synthesised.
+**Where:** `apps/firebreak/src/firebreak/agents/baseline.py`, `graph/{graph,nodes}.py`,
+`graph/runner.py`.
+**See it working:** `GRAPH_VARIANT=single` on a run, or the eval runner in Session 10; the panel
+labels its steps "Single agent".
+**Interview angle:** *Isn't a two-phase baseline already multi-agent?* The two phases are a provider
+constraint -- Groq cannot combine tools with structured output in one call -- and both graphs pay it
+equally. What the baseline lacks is the division of labour and the parallel fan-out, which is the
+thing being measured.
+
+## 58. Recording a run, and playing it back (Session 9)
+**What it does:** freezes a finished run into one document and plays it back through the live
+incident panel, with a scrubber and a speed control.
+**How it works:** a bundle is the run as `/agent/incidents/{id}/run` would answer it, plus the event
+log with a millisecond offset per event. The page feeds those events to the same `runReducer` the
+live stream feeds, on a clock the viewer controls -- so a replay is the live page with a different
+clock, not a second rendering of the same facts.
+**Why a copy and not a query:** the public demo host has no OTel Demo, no model key and no Sevline
+incidents, so three of the four tables a query would read are empty there. A document travels.
+Freezing is also honest: a live run's rows keep moving as sweepers and outbox deliveries land, and a
+demo that quietly differed between viewings would be worse than no demo.
+**The compression, stated:** real runs contain 150-second verification waits and up to two hours of
+waiting for a human. Playback caps each gap at 1.8s and the transport shows the real elapsed time
+beside the playback position, because a demo that silently misrepresents how long an investigation
+took is making the exact claim the project is trying to measure.
+**Where:** `apps/firebreak/src/firebreak/{replays,runview}.py`, `apps/sevline-web/src/pages/
+Replay{s,}Page.jsx`, `components/replay/useReplayPlayer.js`.
+**See it working:** `make replay R=<run id>`, then `/replays`.
+**Interview angle:** *Why is recording manual?* Because the first week of this project produced
+dozens of runs started by warm-up false alarms. A demo list that recorded everything would be a list
+of those.
+
+## 59. Replay mode as a safety property (Session 9)
+**What it does:** `DEMO_MODE=replay` makes a deployment incapable of acting, not merely unlikely to.
+**How it works:** three independent refusals. Intake never starts, so no alert becomes a run;
+`/alerts/alertmanager` answers 503; and the remediation client refuses `execute_action` before it
+opens a socket. `/health` reports the mode and lists it under `degraded`, so "why is nothing
+happening?" has one place to read.
+**Why this design:** the public demo is a URL anybody can find, and the one thing it must not do is
+change something. A single switch that disables the UI's buttons would be a cosmetic guarantee; this
+one holds even for a caller who goes straight at the API.
+**Why the client refuses too, and not only the service:** the demo host may not run a remediation
+service at all, and a run that reached it and got a connection error would report "could not reach
+the executor" -- a much less reassuring sentence than "this deployment does not act".
+**Where:** `apps/firebreak/src/firebreak/config.py`, `api/alerts.py`, `remediation/client.py`,
+`main.py`.
+**Interview angle:** *Why not just run the demo with no credentials?* That works until someone adds
+a credential for an unrelated reason. The mode says what the deployment is for, and the refusals
+follow from it.

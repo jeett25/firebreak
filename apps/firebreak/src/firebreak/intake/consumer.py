@@ -243,6 +243,10 @@ class Intake:
                             "commander": config.COMMANDER_MODEL,
                             "specialist": config.SPECIALIST_MODEL,
                         },
+                        # Which architecture investigates alerts on this deployment. Always
+                        # `multi` in normal operation; the single-agent baseline is selected
+                        # per run by the eval runner, not by a service-wide setting.
+                        variant=config.GRAPH_VARIANT,
                     )
                     new_alerts = 0
                     for alert in payload.alerts:

@@ -96,17 +96,28 @@ async def upsert(chunks: list[Chunk], vectors: list[list[float] | None]) -> dict
     return {"written": written, "skipped": skipped}
 
 
-async def drop_missing(sources: list[str]) -> int:
+async def drop_missing(sources: list[str], *, keep_prefixes: tuple[str, ...] = ()) -> int:
     """Delete chunks whose source file is gone, and sections a file no longer has.
 
     Without this a renamed heading leaves its old chunk behind forever, and it stays retrievable,
     which is worse than it sounds: stale advice that still ranks is advice an agent will cite.
+
+    `keep_prefixes` is what keeps the file ingest from deleting documents it never wrote. The
+    table holds two kinds of row: files under `knowledge/`, and postmortems synced from Sevline
+    under `postmortems/`. Each is authoritative over its own namespace and must not prune the
+    other's.
     """
     if not sources:
         return 0
+    conditions = ["source <> ALL(%s)"]
+    params: list[Any] = [sources]
+    for prefix in keep_prefixes:
+        conditions.append("source NOT LIKE %s")
+        params.append(f"{prefix}%")
     async with pool().connection() as conn:
         cur = await conn.execute(
-            "DELETE FROM knowledge_chunks WHERE source <> ALL(%s) RETURNING id", (sources,)
+            f"DELETE FROM knowledge_chunks WHERE {' AND '.join(conditions)} RETURNING id",
+            tuple(params),
         )
         return len(await cur.fetchall())
 

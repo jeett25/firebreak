@@ -366,6 +366,11 @@ async def await_decision(state: IncidentState, runtime: Runtime[RunContext]) -> 
             }
         },
     )
+    # On the run row as well as in the graph's state. The event carries it to anybody
+    # watching live, but a page opened after the run finished reads the row -- and until
+    # Session 9 that row said nothing, so a replay and a reload both showed an action that
+    # had plainly been executed with no record of who said yes.
+    await repo.update_run(state["run_id"], decision=repo.json_safe(decision))
     await bus.publish(
         state["run_id"],
         "action",

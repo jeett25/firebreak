@@ -31,7 +31,9 @@ from firebreak.events import bus
 from firebreak.graph.runner import Runner
 from firebreak.log import configure_logging
 from firebreak.outbox.worker import OutboxWorker
+from firebreak.postmortem import PostmortemWriter
 from firebreak.rag import embed, ingest
+from firebreak.rag.learn import Learner
 from firebreak.remediation import RemediationClient
 from firebreak.sevline import SevlineClient
 from firebreak.telemetry import tracing
@@ -51,6 +53,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     intake = None
     outbox = None
     sweeper = None
+    postmortem = None
+    learner = None
 
     if not config.DATABASE_URL:
         degraded["postgres"] = "DATABASE_URL is not set"
@@ -74,6 +78,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         degraded["sevline"] = "SEVLINE_SERVICE_TOKEN is not set; run `make token`"
     if not config.GROQ_API_KEY:
         degraded["model"] = "GROQ_API_KEY is not set; runs will escalate immediately"
+    if config.REPLAY_MODE:
+        # Not a fault: a deliberate configuration, reported in the same place so that
+        # "why is nothing happening?" has one answer to read.
+        degraded["mode"] = "DEMO_MODE=replay: recorded runs only. Intake and live actions are off"
+
     if not remediation.configured:
         # Not fatal, and worth being precise about what is lost: Firebreak still investigates,
         # still reaches a conclusion and still writes it to the incident. What it cannot do is
@@ -113,6 +122,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.exception("corpus ingest failed; knowledge retrieval will find nothing")
 
     if "postgres" not in degraded:
+        # Both are driven by Sevline webhooks rather than by a timer, so there is nothing to
+        # start -- but both need Postgres (the run and the chunks table), which is why they
+        # are created here and not beside the clients above.
+        postmortem = PostmortemWriter(sevline)
+        learner = Learner(sevline)
         if config.OUTBOX_ENABLED:
             outbox = OutboxWorker(sevline)
             await outbox.start()
@@ -120,7 +134,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # new alert arrives and competes for the one model quota.
         sweeper = ApprovalSweeper(sevline, runner.resume)
         await sweeper.start()
-        if config.INTAKE_ENABLED and redis_client is not None:
+        if config.INTAKE_ENABLED and not config.REPLAY_MODE and redis_client is not None:
             from firebreak.intake.consumer import Intake
 
             intake = Intake(redis_client=redis_client, sevline=sevline, start_run=runner.start)
@@ -140,6 +154,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         intake=intake,
         outbox=outbox,
         sweeper=sweeper,
+        postmortem=postmortem,
+        learner=learner,
         started_at=time.monotonic(),
         degraded=degraded,
     )

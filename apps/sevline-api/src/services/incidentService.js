@@ -318,23 +318,49 @@ export async function savePostmortem(id, { version, ...postmortem }, user) {
  * Firebreak's draft. It is stored outside `postmortem` and carries no `version`,
  * because a draft never competes with a human edit: the human copy is only touched
  * when a responder accepts the draft, and only through the normal postmortem route.
+ *
+ * Two things the first version of this got wrong, both fixed in Session 9: it replaced
+ * the whole `postmortemDraft` subdocument, which cleared the acceptance a responder had
+ * recorded on it, and it allowed a rewrite of a draft that had already been accepted.
  */
 export async function savePostmortemDraft(id, draft, user) {
   return withTransaction(async ({ session, afterCommit }) => {
     const incident = await loadIncident(id, session);
     assertNotClosed(incident);
 
-    // Not a CAS: this field has one writer. `$set` on a single field also means a
-    // draft arriving mid-edit cannot clobber a human's unrelated change.
+    // An accepted draft belongs to the responder who accepted it. Overwriting the text
+    // they put their name against is refused here rather than left to the client: the
+    // agent's own writer checks too, but any other client with the capability would
+    // otherwise replace it silently.
+    if (incident.postmortemDraft?.acceptedAt) {
+      throw ruleViolation(
+        'DRAFT_ALREADY_ACCEPTED',
+        'This draft has been accepted by a responder and cannot be replaced',
+      );
+    }
+
+    // Not a CAS: this field has one writer.
+    //
+    // Two shapes, and the difference matters. When a draft already exists the content fields
+    // are set one by one, so the write cannot clear the `acceptedBy`/`acceptedAt` recorded on
+    // it — which is exactly what `$set: { postmortemDraft: ... }` used to do. When there is
+    // none, the whole subdocument is written: Mongo refuses a dotted path into an explicit
+    // `null` ("Cannot create field 'actionItems' in element {postmortemDraft: null}", a real
+    // 500 on the first draft this service ever wrote), and there is nothing to preserve.
+    const set = incident.postmortemDraft
+      ? {
+          'postmortemDraft.summary': draft.summary,
+          'postmortemDraft.rootCause': draft.rootCause,
+          'postmortemDraft.impact': draft.impact,
+          'postmortemDraft.actionItems': draft.actionItems,
+          'postmortemDraft.generatedBy': draft.generatedBy,
+          'postmortemDraft.generatedAt': new Date(),
+        }
+      : { postmortemDraft: { ...draft, generatedAt: new Date() } };
+
     const updated = await Incident.findOneAndUpdate(
       { _id: incident._id },
-      {
-        $set: {
-          postmortemDraft: { ...draft, generatedAt: new Date() },
-          aiStatus: 'done',
-        },
-        $inc: { version: 1 },
-      },
+      { $set: { ...set, aiStatus: 'done' }, $inc: { version: 1 } },
       { returnDocument: 'after', runValidators: true, session },
     ).populate(PEOPLE);
 

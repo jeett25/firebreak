@@ -39,6 +39,7 @@ async def claim_run_for_group(
     services: list[str],
     models: dict[str, str],
     scenario_id: str | None = None,
+    variant: str = "multi",
 ) -> dict[str, Any]:
     """Return the open run for this group key, opening one if there is none.
 
@@ -50,12 +51,21 @@ async def claim_run_for_group(
         await conn.execute(
             """
             INSERT INTO runs (id, group_key, status, title, severity, services, models,
-                              scenario_id)
-            VALUES (%s, %s, 'intake', %s, %s, %s, %s, %s)
+                              scenario_id, variant)
+            VALUES (%s, %s, 'intake', %s, %s, %s, %s, %s, %s)
             ON CONFLICT DO NOTHING
             RETURNING *
             """,
-            (run_id, group_key, title, severity, Jsonb(services), Jsonb(models), scenario_id),
+            (
+                run_id,
+                group_key,
+                title,
+                severity,
+                Jsonb(services),
+                Jsonb(models),
+                scenario_id,
+                variant,
+            ),
         )
     ).fetchone()
     if inserted is not None:
@@ -109,6 +119,26 @@ async def get_run_by_incident(incident_id: str) -> dict[str, Any] | None:
         ).fetchone()
 
 
+async def runs_for_incident(incident_id: str) -> list[dict[str, Any]]:
+    """Every run for one Sevline incident, newest first.
+
+    An incident can own several: a re-investigation after a rejection, or a second alert on
+    the same outage that arrived after the first run closed. The postmortem writer reads them
+    all, because the newest is not always the one that found the answer.
+    """
+    async with pool().connection() as conn:
+        return await (
+            await conn.execute(
+                """
+                SELECT * FROM runs
+                WHERE sevline_incident_id = %s OR sevline_key = %s
+                ORDER BY started_at DESC
+                """,
+                (incident_id, incident_id.upper()),
+            )
+        ).fetchall()
+
+
 async def update_run(run_id: str, **fields: Any) -> None:
     """Patch named columns. Column names come from this module only, never from a request."""
     if not fields:
@@ -128,6 +158,7 @@ async def update_run(run_id: str, **fields: Any) -> None:
         "decision",
         "execution",
         "verification",
+        "postmortem",
         "error",
         "models",
         "finished_at",
@@ -455,6 +486,105 @@ async def outbox_depth() -> dict[str, int]:
             await conn.execute("SELECT status, count(*) AS n FROM outbox GROUP BY status")
         ).fetchall()
     return {row["status"]: row["n"] for row in rows}
+
+
+# --- replays ---------------------------------------------------------------------------
+
+# Everything a replay row holds except the id, which is the conflict target.
+_REPLAY_FIELDS = (
+    "run_id",
+    "title",
+    "incident_key",
+    "severity",
+    "status",
+    "variant",
+    "headline",
+    "scenario_id",
+    "duration_ms",
+    "event_count",
+    "finding_count",
+    "usd",
+    "bundle",
+    "published",
+)
+
+
+async def save_replay(replay_id: str, **fields: Any) -> None:
+    """Write a recording, replacing one with the same id.
+
+    Replacing rather than refusing: re-recording a run after fixing its title is the normal
+    thing to want, and a slug is chosen by a person who can be trusted to mean it.
+    """
+    unknown = set(fields) - set(_REPLAY_FIELDS)
+    if unknown:
+        raise ValueError(f"not replay columns: {sorted(unknown)}")
+    names = [name for name in _REPLAY_FIELDS if name in fields]
+    values = [
+        Jsonb(fields[name]) if isinstance(fields[name], dict | list) else fields[name]
+        for name in names
+    ]
+    columns = ", ".join(["id", *names])
+    placeholders = ", ".join(["%s"] * (len(names) + 1))
+    updates = ", ".join(f"{name} = EXCLUDED.{name}" for name in names)
+    async with pool().connection() as conn:
+        await conn.execute(
+            f"INSERT INTO replays ({columns}) VALUES ({placeholders}) "
+            f"ON CONFLICT (id) DO UPDATE SET {updates}, recorded_at = now()",
+            (replay_id, *values),
+        )
+
+
+async def set_replay_published(replay_id: str, published: bool) -> bool:
+    """Show or hide one recording.
+
+    A plain UPDATE rather than a one-field `save_replay`: that function is an upsert, so a
+    partial call inserts a row of nulls and fails on the not-null columns. (It did, on the
+    first `hide` ever run.)
+    """
+    async with pool().connection() as conn:
+        cur = await conn.execute(
+            "UPDATE replays SET published = %s WHERE id = %s RETURNING id", (published, replay_id)
+        )
+        return (await cur.fetchone()) is not None
+
+
+async def list_replays(limit: int = 50, *, published_only: bool = True) -> list[dict[str, Any]]:
+    """The catalogue, without the bundles. One document is tens of kilobytes and the list
+    needs none of it."""
+    where = "WHERE published" if published_only else ""
+    async with pool().connection() as conn:
+        return await (
+            await conn.execute(
+                f"""
+                SELECT id, run_id, title, incident_key, severity, status, variant, headline,
+                       scenario_id, duration_ms, event_count, finding_count, usd, published,
+                       recorded_at
+                  FROM replays {where}
+                 ORDER BY recorded_at DESC
+                 LIMIT %s
+                """,
+                (min(limit, 200),),
+            )
+        ).fetchall()
+
+
+async def get_replay(replay_id: str) -> dict[str, Any] | None:
+    async with pool().connection() as conn:
+        return await (
+            await conn.execute("SELECT * FROM replays WHERE id = %s", (replay_id,))
+        ).fetchone()
+
+
+async def delete_replay(replay_id: str) -> bool:
+    async with pool().connection() as conn:
+        cur = await conn.execute("DELETE FROM replays WHERE id = %s RETURNING id", (replay_id,))
+        return (await cur.fetchone()) is not None
+
+
+async def replay_count() -> int:
+    async with pool().connection() as conn:
+        row = await (await conn.execute("SELECT count(*) AS n FROM replays")).fetchone()
+    return int((row or {}).get("n", 0))
 
 
 def json_safe(value: Any) -> Any:

@@ -55,6 +55,12 @@ _ROUTES: dict[str, Route] = {
     "add_finding": Route("POST", "/api/incidents/{id}/findings", "finding:add"),
     "add_note": Route("POST", "/api/incidents/{id}/notes", "note:add"),
     "get_incident": Route("GET", "/api/incidents/{id}", "incident:read"),
+    # Session 9. The draft the Postmortem agent writes. A draft is not a postmortem: Sevline
+    # keeps it in its own field, it never satisfies the SEV1/SEV2 close rule, and a responder
+    # has to accept it and save it under their own name before it becomes the record.
+    "write_postmortem_draft": Route(
+        "PUT", "/api/incidents/{id}/postmortem-draft", "postmortem-draft:write"
+    ),
     # Session 8. The ActionRequest is the only Sevline write the graph makes synchronously
     # rather than through the outbox, and the reason is the id: an approval card a responder
     # can answer does not exist until Sevline has minted one, and the graph cannot pause on
@@ -181,6 +187,20 @@ class SevlineClient:
             path_id=action_id,
             body={"status": "expired", "details": {"reason": reason[:1000], "by": "firebreak"}},
         )
+
+    async def get_incident(self, incident_id: str) -> dict[str, Any]:
+        """The incident and its whole timeline, as Sevline answers it: `{incident, timeline}`.
+
+        The timeline is what a postmortem is written from -- including the part no agent
+        produced, which is usually the part that says how it was actually fixed.
+        """
+        return await self._request("get_incident", path_id=incident_id)
+
+    async def write_postmortem_draft(
+        self, incident_id: str, draft: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Store Firebreak's draft. Delivered through the outbox like any other write."""
+        return await self._request("write_postmortem_draft", path_id=incident_id, body=draft)
 
     async def get_action(self, action_id: str) -> dict[str, Any]:
         """Read an ActionRequest back. Used to confirm the state a webhook claims, since a

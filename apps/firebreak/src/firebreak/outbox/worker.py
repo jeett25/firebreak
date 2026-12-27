@@ -19,6 +19,7 @@ import random
 from typing import Any
 
 from firebreak.db import repo
+from firebreak.db.models import CLOSED_STATUSES
 from firebreak.sevline import SevlineClient, SevlineError, SevlineUnavailable
 
 logger = logging.getLogger(__name__)
@@ -97,6 +98,39 @@ class OutboxWorker:
         if not incident_id:
             # The incident does not exist yet (Sevline was down at intake). Wait for it
             # rather than failing: the open_run node attaches one when Sevline returns.
+            #
+            # But not for ever. A run whose Sevline incident was never opened and whose graph
+            # has already finished will never get one -- `open_run` is the only node that
+            # attaches an incident, and it has been and gone. Four such rows from 2026-12-23
+            # were still `pending` after 107 attempts, which reads on /health exactly like a
+            # write that is still in flight.
+            #
+            # The test is the run's *status*, not the attempt count. A long Sevline outage
+            # during a live run must keep queueing -- that is what the outbox is for, and an
+            # attempt ceiling would throw those findings away while the run is still producing
+            # them. Once the run has closed with no incident attached, nothing will ever
+            # attach one, so the row is marked dead with the reason.
+            run_status = (run or {}).get("status", "unknown")
+            if run is None or run_status in CLOSED_STATUSES:
+                await repo.mark_failed(
+                    row["id"],
+                    f"the run ({run_status}) has no Sevline incident and will not get one, "
+                    f"so this write can never succeed; dropped after {row['attempts']} attempts",
+                    None,
+                )
+                logger.warning(
+                    "outbox row dropped: its run never got a Sevline incident",
+                    extra={
+                        "fields": {
+                            "id": row["id"],
+                            "run_id": row["run_id"],
+                            "kind": row["kind"],
+                            "attempts": row["attempts"],
+                            "run_status": run_status,
+                        }
+                    },
+                )
+                return True
             await repo.mark_failed(
                 row["id"], "the Sevline incident is not open yet", backoff_seconds(row["attempts"])
             )
@@ -107,6 +141,8 @@ class OutboxWorker:
                 await self.sevline.add_finding(incident_id, row["payload"])
             elif row["kind"] == "note":
                 await self.sevline.add_note(incident_id, row["payload"]["body"])
+            elif row["kind"] == "postmortem_draft":
+                await self.sevline.write_postmortem_draft(incident_id, row["payload"])
             else:
                 await repo.mark_failed(row["id"], f"unknown outbox kind {row['kind']!r}", None)
                 return True

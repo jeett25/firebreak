@@ -14,6 +14,8 @@ const IncidentPage = lazy(() => import('./pages/IncidentPage.jsx'));
 const NewIncidentPage = lazy(() => import('./pages/NewIncidentPage.jsx'));
 const LoginPage = lazy(() => import('./pages/LoginPage.jsx'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage.jsx'));
+const ReplaysPage = lazy(() => import('./pages/ReplaysPage.jsx'));
+const ReplayPage = lazy(() => import('./pages/ReplayPage.jsx'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
 
 /**
@@ -40,6 +42,8 @@ export function App() {
             <Route path="/incidents" element={<IncidentsPage />} />
             <Route path="/incidents/new" element={<NewIncidentPage />} />
             <Route path="/incidents/:id" element={<IncidentPage />} />
+            <Route path="/replays" element={<ReplaysPage />} />
+            <Route path="/replays/:id" element={<ReplayPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>

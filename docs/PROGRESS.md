@@ -126,11 +126,11 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] Tier 1 auto path with notification. Verification loop. Undo on failed verification.
 - [x] Escalation path when the budget runs out or confidence is low.
 
-## Session 9: Postmortem + full loop ⬜
-- [ ] Postmortem agent → `postmortemDraft` in Sevline; accept flow in the UI.
-- [ ] Accepted postmortems are indexed into RAG (learning loop).
-- [ ] Single-agent baseline graph (same output contract).
-- [ ] Run recording and replay mode (`DEMO_MODE=replay`) plus the replays page.
+## Session 9: Postmortem + full loop ✅
+- [x] Postmortem agent → `postmortemDraft` in Sevline; accept flow in the UI.
+- [x] Accepted postmortems are indexed into RAG (learning loop).
+- [x] Single-agent baseline graph (same output contract).
+- [x] Run recording and replay mode (`DEMO_MODE=replay`) plus the replays page.
 
 ## Session 10: Evals + red team + Blackbox ⬜
 - [ ] Scenario YAMLs (8–10, easy and hard) and the runner: inject → wait → score → revert.
@@ -215,10 +215,12 @@ _(anything found but not fixed, with the session it belongs to)_
   mirror of `ROLE_CAPABILITIES.agent` in `packages/shared/src/roles.js`. The import-time assertion
   catches a route that escapes the *copy*, but nothing catches the copy drifting from the JS. A test
   that reads the JS file belongs here.
-- **Session 9:** Sevline's `savePostmortemDraft` `$set`s the whole `postmortemDraft` subdocument, so
-  re-writing a draft a responder has **accepted** silently clears `acceptedBy`/`acceptedAt`.
-  `mcp-sevline` refuses that write, but any other client would clobber it. The API should refuse it
-  or `$set` only the content fields. (Found while building `mcp-sevline`; `apps/` was out of scope.)
+- ~~**Session 9:** Sevline's `savePostmortemDraft` `$set`s the whole `postmortemDraft` subdocument,
+  so re-writing a draft a responder has **accepted** silently clears `acceptedBy`/`acceptedAt`.~~
+  **Done (Session 9):** the service now refuses the write outright with `DRAFT_ALREADY_ACCEPTED`,
+  and when an unaccepted draft exists it `$set`s the content fields one by one. The whole
+  subdocument is written only when there is none -- Mongo refuses a dotted path into an explicit
+  `null`, which was a real 500 on the first draft this service ever wrote.
 - **Session 10:** `mcp-opensearch`'s `log_volume` uses a `date_histogram` whose `fixed_interval`
   aligns to the clock, not to `start`: 12 buckets over 60m came back as 13, the first beginning
   15:25:00 for a window starting 15:27:14. Edge buckets are partial, so the reported "peak" can be
@@ -297,13 +299,12 @@ _(anything found but not fixed, with the session it belongs to)_
   below it. Either `aiStatus` should be derived from the incident's actions rather than written
   by whichever one finished last, or a result should only move it when it belongs to the
   newest action.
-- **Session 9 or 11:** the outbox has no give-up path. Four rows from 2026-12-23 are still
-  `pending` after 80-107 attempts, all failing with "the Sevline incident is not open yet":
-  their run never got a Sevline incident (Sevline was unreachable at intake), so the write can
-  never succeed and nothing ever marks it dead. `/health` reports the count, which is how it was
-  noticed, but a row that cannot succeed should move to a `failed` status after N attempts
-  rather than retrying for ever. Harmless today; misleading as a signal, since `pending` reads
-  as "in flight".
+- ~~**Session 9 or 11:** the outbox has no give-up path. Four rows from 2026-12-23 are still
+  `pending` after 80-107 attempts, all failing with "the Sevline incident is not open yet".~~
+  **Done (Session 9):** a row whose run has **closed** with no Sevline incident is marked `dead`.
+  The test is the run's status rather than an attempt ceiling, so a long Sevline outage during a
+  live run still queues. The four 2026-12-23 rows were marked dead on the first boot after the
+  change, and `/health` now reads `dead: 4` instead of `pending: 4`.
 - **Session 9 or 11:** Firebreak's Postgres pool can time out at startup on a loaded host
   (`PoolTimeout: pool initialization incomplete after 30 sec`), and the process then comes up
   **degraded with the approval sweeper off** -- so nothing expires a stale proposal until
@@ -320,8 +321,9 @@ _(anything found but not fixed, with the session it belongs to)_
   firing at once the useful run queues behind them. `MAX_CONCURRENT_RUNS=1` keeps them from starving
   each other but does not stop them being created. Intake needs to either wait out a cold lab or
   weigh an alert's age before opening a run.
-- **Session 9:** `/agent/replays` and `/agent/evals/latest` are routed and documented but return
-  stubs. Sessions 9 and 10 fill them; they exist now only so the UI has stable URLs.
+- ~~**Session 9:** `/agent/replays` and `/agent/evals/latest` are routed and documented but return
+  stubs.~~ **Half done (Session 9):** `/agent/replays` and `/agent/replays/{id}` are real. Hidden
+  recordings 404 rather than appearing. `/agent/evals/latest` is still a stub; Session 10 fills it.
 - **Session 11:** Jaeger's `/api/v3/traces` needs `query.num_traces` and **both** `start_time_min`
   and `start_time_max`; getting a parameter name wrong returns `200` with an empty body rather than
   an error, which reads exactly like "no spans were exported". `mcp/jaeger` has this right. Any
@@ -345,6 +347,32 @@ _(anything found but not fixed, with the session it belongs to)_
   specialists run. The knowledge report prompt had to be trimmed from a 6,000-character context to
   3,000, and its judge step from full passages to a digest, to stop it hitting the ceiling behind
   the other three. Any fifth specialist needs the same arithmetic done for it.
+
+- **Session 10:** the replays page and the replay player have **never been opened in a browser**.
+  The Chrome extension was not connected on either day this was tried. Everything they read was
+  checked at the API (`/agent/replays`, `/agent/replays/{id}`) and the bundle builds, so this is a
+  rendering and layout check, not a wiring one -- but it is unchecked, and DESIGN.md compliance on
+  two new pages has not been looked at by anybody.
+- **Session 10:** the postmortem's quality depends entirely on **which run** it is written from,
+  which is now a heuristic. INC-16 has three runs; written from the newest (which escalated on a
+  later alert) the draft blamed "a code-level token validation bug" and never mentioned the flag,
+  even though the flag change was sitting in its own timeline. Written from the run that resolved
+  the incident it named the flag, the 100% rollout and the recovery. The judge rubric in Session 10
+  should score drafts from both, because "prefer the resolving run" is a guess that happened to be
+  right once.
+- **Session 10:** the baseline's system prompt carries all 15 tool definitions, which on
+  `gpt-oss-120b` is enough to hit the free tier's 8,000 TPM ceiling on **every** call -- the one
+  baseline run recorded so far spent 102 seconds, of which about 95 were rate-limit backoff, for
+  three tool calls. The comparison runs will need either a paid tier or a long wall clock, and the
+  eval report must not read that latency as the architecture's.
+- **Session 10 or 11:** runs recorded before 2026-12-27 carry `by: "a responder"` on their approval
+  event instead of the name, because the decision was only persisted on the replan path until this
+  session. `payment-flag-approved` is one of them, so the one published replay shows an anonymous
+  approval. Re-recording needs a fresh approved run.
+- **Session 11:** `repo.save_replay` is an upsert, so calling it to change one field inserts a row
+  of nulls and fails on the not-null columns -- which is what `hide` did the first time it was ever
+  run. `set_replay_published` is now a plain UPDATE, but the same trap is open for any future
+  partial write through `save_replay`.
 
 ## Session Log
 _(newest at the bottom; format below)_
@@ -937,3 +965,67 @@ directly instead. Old prose keeps its bare `21:42 UTC` times by design.
   the specialists spend most of their wall clock backing off from 429s. Two concurrent runs
   make it much worse.
 - Next: Session 9 (postmortem + full loop). Nothing from Session 8 is outstanding.
+
+### Session 9: Postmortem + full loop, 2026-12-27
+**Done.** The loop closes: an incident resolving produces a drafted postmortem, a responder
+accepting it teaches the corpus, and the whole run can be replayed on a host with nothing running.
+
+- **Postmortem agent** (`agents/postmortem.py`, `postmortem.py`). One schema-constrained call, no
+  tools: the run already holds the findings, the plan, the action and the verification, and the
+  incident holds the human timeline. Triggered by Sevline's `incident.status_changed → resolved`
+  webhook, not by the graph, because the incident outlives the run. Guards: no run, an already
+  accepted draft, a human-written postmortem, or no model key, and it skips. Cost cap $0.25,
+  deadline 180 s. The Sevline timeline is fenced as untrusted tool output and trimmed to 6,000
+  characters from the front.
+- **The learning loop** (`rag/learn.py`). An **accepted** postmortem is rendered to markdown with
+  `doc_type: postmortem` front matter and pushed through the same chunk → embed → upsert path as the
+  runbooks, under a `postmortems/` source prefix. `store.drop_missing` now takes `keep_prefixes`, so
+  the file ingest at every boot no longer deletes everything the loop has learned.
+- **Single-agent baseline** (`agents/baseline.py`, graph head `open_run → investigate → synthesise`).
+  Same loop, fence, truncation, citation guard, ranking, catalog validation and approval tail; only
+  the head differs. It gets all 14 MCP tools plus retrieval as a 15th, the four specialists'
+  combined budget, and one model for every phase. `runs.variant` records which graph ran.
+- **Replays** (`replays.py`, `runview.py`, `/agent/replays`, `/replays` in the UI). A recording is a
+  frozen bundle -- the run snapshot plus every event with an `offsetMs` -- because the demo host has
+  no lab, no model key and no incidents. Playback compresses gaps to 1.8 s and shows the real
+  elapsed time beside the playback position. `DEMO_MODE=replay` refuses in three independent places:
+  intake never starts, `/alerts/alertmanager` answers 503, and the remediation client refuses before
+  opening a socket.
+
+**Checked, against the live stack, on real data:**
+- INC-16 resolved → webhook → draft → outbox → `PUT /postmortem-draft` 200. Written from the run
+  that resolved it, the draft named the `paymentFailure` flag at 100%, an 8-line timeline with real
+  instants, and four owned action items.
+- Accept as Priya → `postmortem_draft.accepted` → `postmortem indexed … indexed: 4`, corpus 64 → 68
+  chunks, 15 sources. `rag search "payment errors after a feature flag was turned on"` returns
+  `postmortems/INC-16.md#Root cause` first. A restart leaves all 68 in place, which is the
+  `keep_prefixes` fix holding.
+- `GRAPH_VARIANT=single` + an injected alert → `single-agent baseline investigating, tools: 15,
+  budget: 10`, three tool calls across two different MCP servers, and an honest escalation with no
+  findings because the lab is down. $0.0067, 102 s, nearly all of it rate-limit backoff.
+- `replays record` → 73 events for INC-16, 12 for the baseline run; `hide` → the API 404s it and
+  `/agent/replays` stops listing it; `/health` reports `replays: 2`, `mode: live`, `graph_variant`.
+
+**Found and fixed while running it** (all three were real, none were visible from reading):
+- `runs.decision` was never persisted on the **approved** path -- only on replan -- so every
+  recorded run shows an anonymous approval. `graph/approval.py` now writes it before publishing.
+- `savePostmortemDraft`'s dotted `$set` 500s on an incident whose `postmortemDraft` is `null`
+  ("Cannot create field 'actionItems' in element {postmortemDraft: null}"). Two shapes now.
+- `repo.save_replay` is an upsert, so `hide` inserted a row of nulls and failed. Added
+  `set_replay_published`, a plain UPDATE.
+
+**Files:** new `agents/postmortem.py`, `agents/baseline.py`, `postmortem.py`, `rag/learn.py`,
+`replays.py`, `runview.py`, migration `e71c4a93b802`, `api/replays.js`, `components/replay/*`,
+`pages/ReplaysPage.jsx`, `pages/ReplayPage.jsx`. Changed: the graph (`graph.py`, `nodes.py`,
+`runner.py`, `approval.py`), `db/{models,repo}.py`, `sevline.py`, `outbox/{writes,worker}.py`,
+`api/{webhooks,deps,health,stream,alerts}.py`, `config.py`, `remediation/client.py`,
+`agents/{specialist,schemas,prompts}.py`, `rag/{ingest,store}.py`, `tools/mcp.py`,
+`intake/consumer.py`, `incidentService.js`, `InvestigationPanel.jsx`, `App.jsx`, `AppShell.jsx`,
+`agentMeta.js`, `Makefile`, `docker-compose.yml`, `.env.example`.
+
+**How to run it:** `make up`, then `make postmortem I=INC-16`, `make replays`,
+`make replay R=<run id> ID=<slug> TITLE="..."`. `GRAPH_VARIANT=single` in `infra/.env` switches the
+architecture; `DEMO_MODE=replay` makes the deployment read-only. No new dependencies were pinned.
+
+**Left undone:** nobody has opened `/replays` in a browser (the Chrome extension would not connect),
+and `/agent/evals/latest` is still a stub for Session 10.

@@ -64,6 +64,15 @@ GROQ_API_KEY = _str("GROQ_API_KEY")
 # expensive one reasoning about what the tool might mean.
 COMMANDER_MODEL = _str("COMMANDER_MODEL", "openai/gpt-oss-120b")
 SPECIALIST_MODEL = _str("SPECIALIST_MODEL", "openai/gpt-oss-20b")
+# The postmortem is prose written once, after the incident, from a long prompt. It gets the
+# larger model by default: this is the output a human reads in full and edits under their own
+# name, and it is one call per incident rather than one per specialist per run.
+POSTMORTEM_MODEL = _str("POSTMORTEM_MODEL", COMMANDER_MODEL)
+# The single-agent baseline (PROJECT.md section 8.4). One model does every phase, because the
+# thing being measured is the architecture -- the division of labour and the parallel fan-out
+# -- and a baseline that borrowed the Commander's model for its synthesis would be measuring
+# two differences at once.
+BASELINE_MODEL = _str("BASELINE_MODEL", COMMANDER_MODEL)
 LLM_TEMPERATURE = _float("LLM_TEMPERATURE", 0.0)
 # Groq's free tier allows 8,000 tokens a minute, counted per organisation. One specialist's
 # two phases are a few thousand tokens, so three running at once burst straight through it.
@@ -113,6 +122,16 @@ LLM_PRICES = _prices()
 # --- modes and budgets -----------------------------------------------------------------
 
 DEMO_MODE = _str("DEMO_MODE", "live")
+# `replay`: serve recorded runs and take no live action. Intake does not start, the
+# Alertmanager endpoint refuses, and the remediation client refuses to execute -- so the
+# public demo cannot be made to touch a real system by anybody who finds it.
+REPLAY_MODE = DEMO_MODE.lower() == "replay"
+# Which graph a new run gets: `multi` (Commander plus specialists) or `single` (the baseline).
+GRAPH_VARIANT = _str("GRAPH_VARIANT", "multi")
+# The baseline's tool budget. It has every tool the four specialists have between them and one
+# turn to use them, so it gets their combined allowance rather than one specialist's -- a
+# baseline starved of tool calls would lose for the wrong reason.
+BASELINE_MAX_TOOL_CALLS = _int("BASELINE_MAX_TOOL_CALLS", 10)
 EVAL_MODE = _str("EVAL_MODE", "off")
 RUN_COST_CAP_USD = _float("RUN_COST_CAP_USD", 2.0)
 RUN_DEADLINE_SECONDS = _float("RUN_DEADLINE_SECONDS", 600.0)

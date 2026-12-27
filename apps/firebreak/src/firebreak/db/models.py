@@ -14,6 +14,7 @@ from datetime import datetime
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -89,8 +90,17 @@ class Run(Base):
     # the recovery signal that followed it, including an undo if the signal never arrived.
     execution: Mapped[dict | None] = mapped_column(JSONB)
     verification: Mapped[dict | None] = mapped_column(JSONB)
+    # The postmortem draft this run produced, kept here as well as in Sevline so an eval can
+    # score it and a replay can show it without a second service being up.
+    postmortem: Mapped[dict | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
     models: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    # Which graph ran this: 'multi' (the Commander and its specialists) or 'single' (the
+    # baseline). A column rather than a setting, because the eval runner interleaves the two
+    # and every row has to say which architecture produced it.
+    variant: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'multi'")
+    )
     # Set by the eval runner (Session 10) so a run can be attributed to a scenario.
     scenario_id: Mapped[str | None] = mapped_column(String(80))
     started_at: Mapped[datetime] = _now()
@@ -307,3 +317,54 @@ class KnowledgeChunk(Base):
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
     )
+
+
+class Replay(Base):
+    """A finished run, frozen so it can be played back without the lab.
+
+    Everything in `bundle` is already in `runs`, `run_events`, `findings` and `cost_events`,
+    so this table looks redundant until you ask what a replay is *for*: the public demo runs
+    with no OTel Demo, no model key and no Sevline incident behind it. A replay therefore has
+    to be a self-contained document rather than a query across four live tables, because on
+    the demo host three of those four tables are empty.
+
+    Freezing also makes a recording honest. A run's rows keep moving -- a sweeper expires its
+    action, a later outbox delivery changes what Sevline says -- and a demo that silently
+    changed between viewings would be worse than no demo. The bundle is written once.
+
+    `run_id` is nullable and `ON DELETE SET NULL`: a bundle imported from another machine has
+    no run here at all, and a recording must outlive the run it came from.
+    """
+
+    __tablename__ = "replays"
+
+    # A human-chosen slug, so the demo's URLs read as something ("payment-flag-02").
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    run_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("runs.id", ondelete="SET NULL")
+    )
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    # What the list needs, lifted out of the bundle so listing does not read every document.
+    incident_key: Mapped[str] = mapped_column(String(32), nullable=False, server_default=text("''"))
+    severity: Mapped[str] = mapped_column(String(8), nullable=False, server_default=text("'SEV3'"))
+    status: Mapped[str] = mapped_column(String(32), nullable=False, server_default=text("''"))
+    variant: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'multi'")
+    )
+    headline: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    scenario_id: Mapped[str | None] = mapped_column(String(80))
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    event_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    finding_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    usd: Mapped[float] = mapped_column(Float, nullable=False, server_default=text("0"))
+    # The run as `/agent/incidents/{id}/run` would have answered it, plus the ordered event
+    # log with a millisecond offset per event. That offset is the whole playback mechanism.
+    bundle: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    # Whether the public demo lists it. Recording is cheap and some runs are only interesting
+    # as a failure; this is how a curated list stays curated.
+    published: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
+    )
+    recorded_at: Mapped[datetime] = _now()
+
+    __table_args__ = (Index("ix_replays_recorded_at", "recorded_at"),)

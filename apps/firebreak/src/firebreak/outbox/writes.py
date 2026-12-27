@@ -8,6 +8,8 @@ reason about whether it has already told Sevline something.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 from firebreak.db import repo
@@ -73,6 +75,23 @@ async def queue_escalation(run_id: str, escalation: dict[str, Any]) -> bool:
         + (f"\nWhat to check:\n{checks}" if checks else "")
     )
     return await repo.enqueue(run_id, "note", "escalation", {"body": body[:2000]})
+
+
+async def queue_postmortem_draft(run_id: str, draft: dict[str, Any]) -> bool:
+    """The postmortem draft, for Sevline's `postmortemDraft` field.
+
+    Queued rather than written directly for the usual reason -- Sevline may be down, and the
+    draft is not worth losing over it -- but also for a less obvious one: the draft is written
+    minutes or hours after the run finished, and by then nothing is holding a Sevline client
+    open on the run's behalf. The outbox is the one path that does not need a live caller.
+
+    The dedupe key is content-addressed, so re-drafting the same incident twice with the same
+    text queues one write, while a genuinely different draft queues a second.
+    """
+    digest = hashlib.sha256(
+        json.dumps(draft, sort_keys=True, default=str).encode()
+    ).hexdigest()[:16]
+    return await repo.enqueue(run_id, "postmortem_draft", f"postmortem:{digest}", draft)
 
 
 async def queue_note(run_id: str, key: str, body: str) -> bool:

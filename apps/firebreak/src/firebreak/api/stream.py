@@ -21,7 +21,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
-from firebreak import config
+from firebreak import config, replays, runview
 from firebreak.db import repo
 from firebreak.events import bus
 
@@ -61,70 +61,11 @@ async def get_run(incident_id: str, _: Svc) -> dict[str, Any]:
     The UI reads this first and then opens the stream from `lastEventId`, which is how a page
     opened an hour after a run finished shows the complete investigation without replaying a
     thousand events.
-    """
-    run = await _run_for(incident_id)
-    findings = await repo.run_findings(run["id"])
-    events = await repo.events_since(run["id"], 0)
-    cost = await repo.cost_total(run["id"])
-    tool_calls = [e["data"] for e in events if e["type"] == "tool_call"]
-    steps: dict[str, dict[str, Any]] = {}
-    for event in events:
-        if event["type"] == "step":
-            steps.setdefault(event["data"]["id"], {}).update(event["data"])
 
-    return repo.json_safe(
-        {
-            "runId": run["id"],
-            "status": run["status"],
-            "incident": run["sevline_key"],
-            "startedAt": run["started_at"],
-            "finishedAt": run["finished_at"],
-            "model": run["models"],
-            "plan": run["plan"],
-            "steps": list(steps.values()),
-            "toolCalls": {call["id"]: call for call in tool_calls},
-            "findings": [
-                {
-                    "id": f["finding_id"],
-                    "agent": f["agent"],
-                    "kind": f["kind"],
-                    "title": f["title"],
-                    "body": f["body"],
-                    "confidence": f["confidence"],
-                    "toolCallIds": f["tool_call_ids"],
-                    "data": f["data"],
-                }
-                for f in findings
-            ],
-            "hypotheses": run["hypotheses"] or [],
-            "proposal": run["proposal"],
-            # The human-in-the-loop tail (Session 8). `actionRequestId` is what lets the UI
-            # tie the agent panel's proposal to the approval card above it -- without it the
-            # two are the same action described twice with no link between them.
-            "actionRequestId": run["action_request_id"],
-            "decision": run["decision"],
-            "execution": run["execution"],
-            "verification": run["verification"],
-            "escalation": run["escalation"],
-            "error": run["error"],
-            "cost": {
-                "tokensIn": cost["tokens_in"],
-                "tokensOut": cost["tokens_out"],
-                "usd": round(float(cost["usd"]), 4),
-                "llmCalls": cost["calls"],
-                "toolCalls": len(tool_calls),
-                # So a finished run still shows how close it came to its budget. Read from
-                # config rather than stored per run: the cap is a deployment setting, and a
-                # run that was cut off by it says so in its escalation anyway.
-                "capUsd": config.RUN_COST_CAP_USD,
-                "wallMs": int(
-                    ((run["finished_at"] or run["started_at"]) - run["started_at"]).total_seconds()
-                    * 1000
-                ),
-            },
-            "lastEventId": events[-1]["seq"] if events else 0,
-        }
-    )
+    The shaping lives in `firebreak/runview.py`, because the replay recorder freezes exactly
+    this document and the two must not drift.
+    """
+    return await runview.snapshot(await _run_for(incident_id))
 
 
 @router.get("/incidents/{incident_id}/stream")
@@ -224,9 +165,27 @@ async def list_runs(_: Svc, limit: int = 20) -> dict[str, Any]:
 
 
 @router.get("/replays")
-async def list_replays(_: Svc) -> dict[str, Any]:
-    """Recorded runs for the public demo. Session 9 fills this in."""
-    return {"replays": [], "note": "Replay recording arrives in Session 9."}
+async def list_replays(_: Svc, limit: int = 50) -> dict[str, Any]:
+    """The recorded runs, newest first, without their bundles.
+
+    Hidden recordings are not listed here at all. The flag exists so the demo list can be
+    curated, and a curated list that leaks its own rejects through the API is not curated.
+    """
+    return {"replays": await replays.listed(limit=limit), "mode": config.DEMO_MODE}
+
+
+@router.get("/replays/{replay_id}")
+async def get_replay(replay_id: str, _: Svc) -> dict[str, Any]:
+    """One recording, whole: the run plus every event with its offset from the first.
+
+    The offsets are what the player runs on. The events themselves are the same events the
+    live stream sends, so the page applies them with the same reducer -- a replay is the live
+    page with a different clock, not a second rendering of the same data.
+    """
+    found = await replays.get(replay_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such replay")
+    return found
 
 
 @router.get("/evals/latest")

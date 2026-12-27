@@ -30,12 +30,7 @@ const NAV = [
     icon: FlaskConical,
     soon: 'Scored test incidents: did Firebreak find the right cause, and propose the right fix?',
   },
-  {
-    to: '/replays',
-    label: 'Replays',
-    icon: History,
-    soon: 'Step back through a finished run, tool call by tool call.',
-  },
+  { to: '/replays', label: 'Replays', icon: History },
   {
     to: '/settings',
     label: 'Settings',

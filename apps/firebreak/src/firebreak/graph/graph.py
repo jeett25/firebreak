@@ -6,6 +6,11 @@ The shape:
              -> decide -> dry_run -> request_approval -> [await_decision]
              -> execute -> verify -> finish
 
+and, for the single-agent baseline (`variant="single"`), the same graph with its head
+replaced by one node:
+
+    open_run -> investigate -> synthesise -> (as above)
+
 `fan_out` is a conditional edge rather than a node, because an edge can return a list of
 `Send` objects and a node cannot. That is where the parallelism is: one `Send` per
 specialist, all running at once, joined by the `findings` reducer in `state.py`.
@@ -57,14 +62,25 @@ def checkpointer_if_open() -> AsyncPostgresSaver | None:
     return _checkpointer
 
 
-def build_graph(checkpointer: AsyncPostgresSaver | None = None):
+def build_graph(checkpointer: AsyncPostgresSaver | None = None, variant: str = "multi"):
+    """Assemble one of the two graphs.
+
+    `variant="single"` builds the baseline (PROJECT.md section 8.4): `open_run -> investigate
+    -> synthesise`, where the multi-agent graph has `open_run -> plan -> fan out -> synthesise`.
+    Everything from `synthesise` onwards is identical and assembled by the same code below --
+    deliberately, because the evals compare the two and a difference anywhere else would make
+    that comparison meaningless.
+    """
     builder = StateGraph(IncidentState, context_schema=RunContext)
 
     builder.add_node("open_run", nodes.open_run)
-    builder.add_node("plan", nodes.plan)
-    # `specialist` is reached only through `Send`, so it has no incoming edge. Its outgoing
-    # edge to `synthesise` is what joins the fan-out back together.
-    builder.add_node("specialist", nodes.specialist)
+    if variant == "single":
+        builder.add_node("investigate", nodes.investigate)
+    else:
+        builder.add_node("plan", nodes.plan)
+        # `specialist` is reached only through `Send`, so it has no incoming edge. Its
+        # outgoing edge to `synthesise` is what joins the fan-out back together.
+        builder.add_node("specialist", nodes.specialist)
     builder.add_node("synthesise", nodes.synthesise)
     builder.add_node("decide", nodes.decide)
     # The human-in-the-loop tail. See approval.py.
@@ -78,9 +94,15 @@ def build_graph(checkpointer: AsyncPostgresSaver | None = None):
     builder.add_node("finish", nodes.finish)
 
     builder.add_edge(START, "open_run")
-    builder.add_edge("open_run", "plan")
-    builder.add_conditional_edges("plan", nodes.fan_out, ["specialist", "synthesise", "finish"])
-    builder.add_edge("specialist", "synthesise")
+    if variant == "single":
+        builder.add_edge("open_run", "investigate")
+        builder.add_edge("investigate", "synthesise")
+    else:
+        builder.add_edge("open_run", "plan")
+        builder.add_conditional_edges(
+            "plan", nodes.fan_out, ["specialist", "synthesise", "finish"]
+        )
+        builder.add_edge("specialist", "synthesise")
     builder.add_edge("synthesise", "decide")
     builder.add_conditional_edges("decide", approval.after_decide, ["dry_run", "finish"])
     builder.add_conditional_edges(
@@ -101,4 +123,7 @@ def build_graph(checkpointer: AsyncPostgresSaver | None = None):
     builder.add_edge("verify", "finish")
     builder.add_edge("finish", END)
 
-    return builder.compile(checkpointer=checkpointer, name="firebreak")
+    return builder.compile(
+        checkpointer=checkpointer,
+        name="firebreak" if variant != "single" else "firebreak-baseline",
+    )

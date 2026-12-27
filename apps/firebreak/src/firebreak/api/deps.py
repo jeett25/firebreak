@@ -27,6 +27,11 @@ class Services:
     sweeper: Any
     started_at: float
     degraded: dict[str, str]
+    # Session 9. `postmortem` drafts one when Sevline says an incident is resolved; `learner`
+    # indexes an accepted postmortem into the retrieval corpus. Both are None when Postgres
+    # is unavailable, and the webhook handler says so rather than failing.
+    postmortem: Any = None
+    learner: Any = None
 
 
 def services(request: Request) -> Services:

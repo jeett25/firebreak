@@ -245,3 +245,64 @@ class KnowledgeReport(Strict):
             "if they do."
         )
     )
+
+
+# --- the postmortem draft ----------------------------------------------------------------
+
+
+class DraftActionItem(Strict):
+    """One follow-up. `done` is not a field: a draft cannot have finished anything."""
+
+    title: str = Field(
+        description="One concrete piece of follow-up work, phrased as something to do."
+    )
+    owner: str = Field(
+        description=(
+            "The team or service owner it belongs to, from the service catalog if you were "
+            "given one. Empty string if you cannot tell."
+        )
+    )
+
+
+class PostmortemDraft(Strict):
+    """What the Postmortem agent writes. Maps onto Sevline's `postmortemDraft` subdocument.
+
+    Deliberately the same four things a human postmortem has, and no extra fields: a model
+    asked for "lessons learned" and "contributing factors" as well will write both, whether
+    or not the incident had any, and a postmortem padded with invented reflection is worse
+    than a short one that states what happened.
+    """
+
+    summary: str = Field(
+        description=(
+            "Two to four sentences: what broke, who it affected, how it was fixed. No "
+            "preamble, no 'this postmortem describes'."
+        )
+    )
+    timeline: list[str] = Field(
+        description=(
+            "The sequence, one line each, oldest first, starting with a full ISO-8601 UTC "
+            "instant: '2026-12-27T14:22:45Z the paymentFailure flag was set to 100%'. Only "
+            "times you were actually given. Do not invent a time to fill a gap."
+        ),
+        max_length=12,
+    )
+    root_cause: str = Field(
+        description=(
+            "The cause, with the evidence that establishes it. If the evidence does not "
+            "establish one, say exactly that and say what the leading hypothesis was."
+        )
+    )
+    impact: str = Field(
+        description=(
+            "What the users or the system actually experienced, with numbers and a duration "
+            "where you have them. Say 'not measured' rather than estimating."
+        )
+    )
+    action_items: list[DraftActionItem] = Field(
+        description=(
+            "Two to five follow-ups that this incident actually justifies. Prefer the "
+            "unanswered question over the generic 'add more monitoring'."
+        ),
+        max_length=6,
+    )

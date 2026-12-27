@@ -11,7 +11,7 @@ import logging
 import pathlib
 from typing import Any
 
-from . import embed, store
+from . import embed, learn, store
 from .chunk import Chunk, chunk_catalog, chunk_markdown
 
 log = logging.getLogger(__name__)
@@ -76,9 +76,12 @@ async def ingest(root: pathlib.Path | str, *, embed_new: bool = True) -> dict[st
 
     result = await store.upsert(chunks, vectors)
 
-    # Drop anything the corpus no longer contains.
+    # Drop anything the corpus no longer contains -- but only among the documents that come
+    # from files. Postmortems are written into the same table by `learn.py` from Sevline, so
+    # a file ingest that pruned "anything not in this directory" would delete every postmortem
+    # the system has learned, on every restart, silently.
     sources = sorted({c.source for c in chunks})
-    removed = await store.drop_missing(sources)
+    removed = await store.drop_missing(sources, keep_prefixes=(learn.SOURCE_PREFIX,))
     for source in sources:
         removed += await store.prune_sections(
             source, sorted({c.section for c in chunks if c.source == source})

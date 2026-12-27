@@ -6,8 +6,8 @@ FLAGS := infra/otel-demo/run/flagd/demo.flagd.json
 NET = $(shell $(COMPOSE) config --format json | python3 -c \
         "import json,sys; print(json.load(sys.stdin)['networks']['default']['name'])")
 
-.PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay \
-	rag-ingest rag-eval rag-search card a2a actions
+.PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay replays \
+	rag-ingest rag-eval rag-search card a2a actions postmortem
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -84,9 +84,19 @@ rag-search: ## Search the corpus by hand: make rag-search Q="checkout is failing
 	@test -n "$(Q)" || (echo 'set Q="your query"' && exit 1)
 	$(COMPOSE) exec firebreak python -m firebreak.rag search "$(Q)" "$(S)"
 
-# Fail loudly so nobody mistakes a placeholder for a working target.
-replay:
-	@echo "make $@: not implemented yet (Session 9, see docs/PROGRESS.md)" && exit 1
+postmortem: ## Draft a postmortem by hand: make postmortem I=INC-16
+	@test -n "$(I)" || (echo 'set I=INC-16' && exit 1)
+	$(COMPOSE) exec firebreak python -m firebreak.postmortem "$(I)"
+
+replays: ## List recordings, hidden ones included
+	$(COMPOSE) exec firebreak python -m firebreak.replays list
+
+# Recording is deliberate: a run is kept because somebody looked at it and decided it was
+# worth showing. See `python -m firebreak.replays` for export, import, hide and delete.
+#   make replay R=r_abc123 ID=payment-flag-01 TITLE="A flag nobody meant to leave on"
+replay: ## Record a finished run as a replay
+	@test -n "$(R)" || (echo 'set R=<run id> (make runs to list them)' && exit 1)
+	$(COMPOSE) exec firebreak python -m firebreak.replays record "$(R)" "$(ID)" $(TITLE)
 
 eval:
 	@echo "make $@: not implemented yet (Session 10, see docs/PROGRESS.md)" && exit 1

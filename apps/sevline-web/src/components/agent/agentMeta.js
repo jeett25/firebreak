@@ -1,4 +1,4 @@
-import { Activity, BookOpen, Compass, GitCommitHorizontal, Waypoints } from 'lucide-react';
+import { Activity, BookOpen, Bot, Compass, GitCommitHorizontal, Waypoints } from 'lucide-react';
 
 /**
  * The agent table from PROJECT.md §8.4. The labels here are the ones the real stream
@@ -12,6 +12,9 @@ export const AGENTS = {
   change: { label: 'Change', icon: GitCommitHorizontal, role: 'specialist' },
   knowledge: { label: 'Knowledge', icon: BookOpen, role: 'specialist' },
   postmortem: { label: 'Postmortem', icon: BookOpen, role: 'specialist' },
+  // The single-agent baseline (PROJECT.md §8.4). It is one agent playing every part, so it
+  // is labelled as itself rather than borrowing the Commander's name.
+  baseline: { label: 'Single agent', icon: Bot, role: 'supervisor' },
 };
 
 export const agentMeta = (agent) =>

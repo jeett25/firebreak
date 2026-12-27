@@ -324,6 +324,26 @@ class RemediationClient:
         return await self.call("dry_run_action", {"skill": "dry_run_action", **payload}, **kwargs)
 
     async def execute(self, payload: dict[str, Any], **kwargs: Any) -> RemediationAnswer:
+        # Replay mode is the public demo, where the whole point is that nothing it shows can
+        # touch anything. The refusal is made here rather than only in the service because the
+        # demo host may not be running a remediation service at all -- and a run that reached
+        # this line and got a connection error would report "could not reach the executor",
+        # which is a different and much less reassuring sentence than "this deployment does
+        # not act".
+        if config.REPLAY_MODE:
+            return RemediationAnswer(
+                skill="execute_action",
+                status="refused",
+                action_status="",
+                summary="This deployment is in replay mode and cannot change anything.",
+                checks=[
+                    {
+                        "name": "demo_mode",
+                        "passed": False,
+                        "detail": "DEMO_MODE=replay: recorded runs only, no live actions.",
+                    }
+                ],
+            )
         return await self.call("execute_action", {"skill": "execute_action", **payload}, **kwargs)
 
     async def verify(

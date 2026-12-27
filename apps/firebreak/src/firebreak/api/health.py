@@ -47,9 +47,16 @@ async def health(request: Request) -> dict[str, Any]:
         "redis_reachable": redis_ok,
         "checkpointer": checkpointer_if_open() is not None,
         "provider": config.LLM_PROVIDER,
+        # `mode` and `graph_variant` are what tell a reader of this body whether the deployment
+        # they are looking at can act at all. A replay host answers everything else identically
+        # to a live one.
+        "mode": config.DEMO_MODE,
+        "graph_variant": config.GRAPH_VARIANT,
         "models": {
             "commander": config.COMMANDER_MODEL,
             "specialist": config.SPECIALIST_MODEL,
+            "postmortem": config.POSTMORTEM_MODEL,
+            "baseline": config.BASELINE_MODEL,
             "key_configured": bool(config.GROQ_API_KEY),
         },
         "tracing": tracing.enabled(),
@@ -89,4 +96,10 @@ async def health(request: Request) -> dict[str, Any]:
             body["corpus"] = await store.stats()
         except Exception:
             body["corpus"] = {}
+        # How many recorded runs this deployment can serve. On the demo host this is the only
+        # number that decides whether the Replays page has anything on it.
+        try:
+            body["replays"] = await repo.replay_count()
+        except Exception:
+            body["replays"] = 0
     return body

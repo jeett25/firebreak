@@ -36,6 +36,11 @@ AGENT_SERVERS: dict[str, tuple[str, ...]] = {
     # knowledge searches the local corpus (firebreak/rag), so it needs no MCP server at all.
     "knowledge": (),
     "commander": (),
+    # The single-agent baseline gets everything the four specialists have between them. It is
+    # the control in the multi-agent comparison, so withholding a tool from it would make the
+    # comparison about tool access rather than about architecture. (Still not mcp-sevline: the
+    # no-write rule is a property of the system, not of one architecture.)
+    "baseline": ("mcp-prometheus", "mcp-jaeger", "mcp-opensearch", "mcp-changes"),
 }
 
 
