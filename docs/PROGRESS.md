@@ -281,6 +281,13 @@ _(anything found but not fixed, with the session it belongs to)_
   and both `/health` endpoints are verified, and the graph compiles with all 15 nodes, but
   alert -> run -> card -> approve -> execute -> verify has only been exercised piecewise. It
   needs the lab, and the lab needs a machine that is not already at load 11.
+- **Session 9 or 11:** the outbox has no give-up path. Four rows from 2026-12-23 are still
+  `pending` after 80-107 attempts, all failing with "the Sevline incident is not open yet":
+  their run never got a Sevline incident (Sevline was unreachable at intake), so the write can
+  never succeed and nothing ever marks it dead. `/health` reports the count, which is how it was
+  noticed, but a row that cannot succeed should move to a `failed` status after N attempts
+  rather than retrying for ever. Harmless today; misleading as a signal, since `pending` reads
+  as "in flight".
 - **Session 9 or 11:** Firebreak's Postgres pool can time out at startup on a loaded host
   (`PoolTimeout: pool initialization incomplete after 30 sec`), and the process then comes up
   **degraded with the approval sweeper off** -- so nothing expires a stale proposal until
