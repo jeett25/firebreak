@@ -97,7 +97,12 @@ class Narrator:
             name="remediation-narrator",
             instructions=INSTRUCTIONS,
             model=OpenAIChatCompletionsModel(model=config.NARRATOR_MODEL, openai_client=client),
-            model_settings=ModelSettings(temperature=0.0, max_tokens=320),
+            # 320 was enough for the two or three sentences this is asked for, and not enough
+            # to get them: gpt-oss is a reasoning model, so its reasoning tokens are drawn
+            # from the same budget and were consuming all of it. The first real execution
+            # came back `finish_reason='length'` with no assistant text at all. The cap is
+            # still a cap -- the point is that it bounds a runaway, not the normal answer.
+            model_settings=ModelSettings(temperature=0.0, max_tokens=1200),
             # Stated, not defaulted. See the module docstring.
             tools=[],
         )

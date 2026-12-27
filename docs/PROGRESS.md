@@ -281,6 +281,13 @@ _(anything found but not fixed, with the session it belongs to)_
   and both `/health` endpoints are verified, and the graph compiles with all 15 nodes, but
   alert -> run -> card -> approve -> execute -> verify has only been exercised piecewise. It
   needs the lab, and the lab needs a machine that is not already at load 11.
+- **Session 9:** `aiStatus` is one field on the incident, but an incident can now hold several
+  ActionRequests, so the last result write wins regardless of which action it belongs to.
+  Seen live: expiring an orphaned proposal set INC-16 to `escalated` while a different, live
+  proposal on the same incident was still awaiting approval. The badge contradicted the card
+  below it. Either `aiStatus` should be derived from the incident's actions rather than written
+  by whichever one finished last, or a result should only move it when it belongs to the
+  newest action.
 - **Session 9 or 11:** the outbox has no give-up path. Four rows from 2026-12-23 are still
   `pending` after 80-107 attempts, all failing with "the Sevline incident is not open yet":
   their run never got a Sevline incident (Sevline was unreachable at intake), so the write can
@@ -856,14 +863,53 @@ directly instead. Old prose keeps its bare `21:42 UTC` times by design.
   `["verification_failed", "undone"]`; an absent series reports `unknown` and does **not** undo.
   On the real stack: both `/health` endpoints clean with nothing degraded, the agent card
   resolved by Firebreak over A2A, migration `c3a9f1b27e40` applied, and the client builds.
-- Left half-done: **the full-stack run has not been exercised end to end on this machine.**
-  Everything above is verified, but a real alert -> real run -> approval card -> approve ->
-  execute -> verify loop needs the OTel Demo, and `make lab` saturated the 8 GB Mac again
-  (load average 11.5, services stuck `starting` for 20+ minutes, OpenSearch going unhealthy --
-  the cost already recorded under Open issues). The code paths it would cover are each verified
-  individually; what is unverified is only their composition under a real run. The app stack
-  itself finished healthy with nothing degraded on either service, and the restart that got it
-  there turned up a real bug, now recorded above: a Postgres pool timeout at boot leaves the
-  approval sweeper off.
+- Left half-done at the time: the full-stack run. **Closed on 2026-12-27** -- see the
+  Session 8 verification entry below.
 - Next: Session 9 (postmortem + full loop). Do the full-stack approval run at the top of it,
   when the lab is up for the postmortem work anyway.
+
+### Session 8 verification: the loop, end to end, 2026-12-27
+- Done: ran the whole human-in-the-loop path against the live lab, which is what Session 8
+  could not finish. **It works**, and it found three real bugs on the way, all of which had
+  been hiding behind last session's green verification -- that drove the A2A service directly
+  against fakes, so it never touched the event bus or the browser.
+- The three bugs (fixed in `6b1acd1`):
+  1. `bus.publish` validates the event type against `EVENT_TYPES` and raises on an unknown
+     one, and `action`, `execution` and `verification` were never added. The first live run
+     created the ActionRequest in Sevline, got its 201, then died in `request_approval` with
+     `unknown event type 'action'`. **The side effect had already landed** -- Sevline held a
+     proposal no run was waiting on -- which is the worst shape this failure could take.
+  2. The UI subscribed to nine event types and none of the three new ones, and the reducer had
+     no case for them. A decision, execution or verification would have arrived and been
+     silently dropped.
+  3. `awaiting_approval` was missing from `LIVE_STATUSES`, so the stream closed on a paused
+     run. The page would have read "waiting for a human" until reloaded by hand.
+- Also fixed: `remediation/scripts/call.py` followed the agent card's advertised URL
+  (`http://remediation:8100/`, correct, and what Firebreak uses) so `make a2a` could not be run
+  from the host at all; `infra/show_actions.py` looked incidents up by key, which Sevline's
+  `GET /api/incidents/:id` does not support -- it takes an ObjectId and 404s on anything else,
+  so the key is now resolved through the list endpoint's search first; and the narrator's
+  `max_tokens=320`, which a reasoning model spent entirely on reasoning tokens, returning
+  `finish_reason='length'` with no text (now 1200).
+- Verified live, in one run on INC-16:
+  - dry run read the real target (`paymentFailure is '100%' and would become 'off'`), reported
+    tier 2 **from `policy.yaml`**, the derived service `payment`, the real PromQL, blast radius
+    and undo plan -- and changed nothing.
+  - the run paused: `action requested ... status proposed tier 2`, then
+    `run paused for a human decision`.
+  - a responder approved in the UI; the webhook **read the ActionRequest back from Sevline**
+    (`GET /api/actions/... 200`) before resuming, then `resumed: true`.
+  - remediation wrote the flag (`paymentFailure: off`), reported its own status to Sevline, and
+    verification sampled the recovery signal: **3 of 3 consecutive healthy samples in 150.2s**,
+    `error ratio stayed below 0.05`.
+  - final record: action `verified` at v4, **decided by Priya Raman**, incident `aiStatus=done`,
+    run `resolved`.
+  - refusals, all live: execute with an unapproved action id (**nothing written**), a disabled
+    action (`enable_flag`, with the policy's reason), a deny-listed service (`prometheus`, "at
+    any tier"), and a no-op (`already 'off'; running this would change nothing`).
+  - the `expired` path, on two proposals orphaned by bug 1: status `expired`, version bumped,
+    reason recorded.
+- Environment, again: Groq's **8,000 TPM** ceiling, not the logic, is what makes a run slow --
+  the specialists spend most of their wall clock backing off from 429s. Two concurrent runs
+  make it much worse.
+- Next: Session 9 (postmortem + full loop). Nothing from Session 8 is outstanding.

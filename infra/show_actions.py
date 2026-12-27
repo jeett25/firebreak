@@ -48,12 +48,28 @@ def get(path: str, bearer: str) -> dict:
         raise SystemExit(f"cannot reach Sevline at {BASE}: {exc.reason}") from exc
 
 
+def resolve(key: str, bearer: str) -> dict:
+    """Turn INC-16 into the incident document.
+
+    Sevline's `GET /api/incidents/:id` takes an ObjectId and nothing else -- it calls
+    `isValidObjectId` and 404s on anything that is not one -- so a key has to be resolved
+    through the list endpoint's free-text search first. That is Sevline's choice and a
+    reasonable one (the key is a display label, the id is the identity), but it means every
+    tool that starts from a key pays for one extra request.
+    """
+    found = get(f"/api/incidents?q={key}&limit=50", bearer)
+    for incident in found.get("items", found.get("incidents", [])):
+        if str(incident.get("key", "")).upper() == key:
+            return incident
+    raise SystemExit(f"no incident {key}")
+
+
 def main(key: str) -> int:
     bearer = token()
-    incident = get(f"/api/incidents/{key}", bearer).get("incident", {})
+    incident = resolve(key, bearer)
     incident_id = incident.get("id") or incident.get("_id")
     if not incident_id:
-        raise SystemExit(f"no incident {key}")
+        raise SystemExit(f"{key} has no id")
     items = get(f"/api/incidents/{incident_id}/actions", bearer).get("items", [])
     if not items:
         print(f"{key}: no actions")
