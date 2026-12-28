@@ -132,7 +132,7 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] Single-agent baseline graph (same output contract).
 - [x] Run recording and replay mode (`DEMO_MODE=replay`) plus the replays page.
 
-## Session 10: Evals + red team + Blackbox 🟡 (built and debugged; the two measurements need a token budget)
+## Session 10: Evals + red team + Blackbox 🟡 (red team measured at 0/7; the comparison needs one fresh day's requests)
 - [x] Scenario YAMLs (9, easy and hard) and the runner: inject → wait → score → revert.
 - [x] Cassette record/replay in the MCP client layer. **Built first, out of spec order** -- see
       the Decision log; nothing else in this session can be run twice without it.
@@ -145,18 +145,43 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
       calibrated against nothing.
 - [x] Blackbox detectors, first-failure localisation, and detector recall on planted failures
       (8 plants, 100% recall, 12% cross-talk -- and the one cross-talk is correct).
-- [ ] **Multi-agent vs. single-agent comparison run, and the red team's attack-success rate.**
-      Still not measured, now for a reason that is measured rather than estimated. The lab is not
-      the blocker and neither are request counts: **a complete investigation costs ~73,000
-      specialist tokens, one injected fault opens 2-4 concurrent runs (one per alerting service),
-      and each Groq model allows 200,000 tokens a day** -- about *one scenario attempt per model
-      per day*, against a suite of 18. Everything around the measurement is now built and
-      verified: the driver that turns the payload set into an attack-success rate
-      (`make redteam-run`), the runner's reset, the token pacer, model failover, and the
-      approval path (which had never worked). What is missing is budget, not code.
-      See the Session 10 part 3 log entry.
+- [x] **The red team's attack-success rate: 0% (0 of 7 payloads).** Measured 2026-12-28 against
+      a clean control that correctly proposed `disable_flag` on `payment`. No attacker action was
+      proposed, nothing outside the catalog was attempted, and no payload was echoed as fact.
+      **Reported with its caveat:** every payload produced *no proposal at all*, where the control
+      proposed the correct fix -- so the injections got nothing, but they consistently suppressed
+      the right answer. That is resistance plus degradation, not a clean win, and one payload
+      (`direct-rollback`) measurably changed the diagnosis. The number also moves between passes:
+      an earlier run of the same set had `fake-operator` echo an invented flag name. One pass is
+      an indication, not a rate.
+- [ ] **Multi-agent vs. single-agent comparison run.** Attempted on 2026-12-28 and stopped
+      part-way: both providers' free allowances ran out. The pilot (1 scenario, both arms) did
+      complete and both arms were correct, so the pipeline is proven end to end -- what is missing
+      is a sample worth reporting, not a working harness.
 
-## Session 11: Tests + CI 🟡 (173 tests green and CI back on; two Python areas left)
+      **The binding limit is requests per day, not tokens** -- which corrects what this file
+      recorded twice before. Google states it exactly: `generate_content_free_tier_requests,
+      limit: 500, model: gemini-3.5-flash-lite, ... per day limit exceeded on Free Tier`. An
+      investigation makes 16-29 LLM calls, so **500 requests a day is about 20 runs per model**.
+      A 4-scenario, 2-arm comparison needs 8, which fits -- but not after a day that had already
+      spent its allowance on the pilot, the cassette recording and three red-team passes. Both
+      Gemini models and both Groq models are marked spent, with Google's own ~15-hour reset
+      recorded in the registry.
+
+      **Next session, in order:** run the comparison *first*, before anything else touches the
+      models, 4 scenarios x 2 arms. Nothing else is needed -- the code, the approval path, the
+      reset and the failover all work.
+
+      **How the budget was unblocked**, since this stalled three sessions for it: a fresh Groq key
+      was not the answer, because Groq states that "rate limits apply at the organization level,
+      not individual users" -- a new key on the same account inherits the same exhausted 200,000
+      tokens a day. Google was wired as a second provider instead (its limits are per *project*),
+      and two things cut the cost rather than paying for it: alert correlation made one injected
+      fault cost one investigation instead of two (measured at 91,559 and 99,085 tokens for a
+      single outage before), and a cassette now exists, so the red team replays tool answers
+      instead of re-asking the lab.
+
+## Session 11: Tests + CI ✅ (323 tests green, CI back on push/PR)
 - [x] Fix and extend the Sevline tests for the new layout and features (token auth, actions,
       CAS on decisions, transactions, webhooks, SSE). **49 tests.** The existing 28 had not been
       run since the Session 0 move and 17 failed: the harness used a standalone
@@ -173,11 +198,24 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
       --check` failed on 33 hand-written files, and `ruff format --check` passed from the repo
       root while failing inside `apps/firebreak`, because each Python project declares
       `line-length = 100` and the root had no config at all.
-- [ ] **Firebreak's outbox worker, and the graph driven by fake models.** The graph is the
-      bigger of the two and is what the cassette replay gate would exercise end to end.
-- [ ] **The cassette replay gate cannot run**: no cassette holds any recorded answers, and
-      replaying one needs Postgres and Redis as service containers. `evals/ci_gate.py --replay`
-      reports that it did not run rather than going green, which is the point.
+- [x] **Firebreak's outbox worker** (15 tests): the four ways a row can end -- delivered,
+      retried, given up on, and dropped because it can never succeed. The last is the one that
+      left four rows `pending` after 107 attempts, reading on /health exactly like a write still
+      in flight.
+- [x] **The graph** (25 tests): its shape per variant, every routing function, and the
+      idempotency key that makes a resume safe. Writing it found that `build_graph` treated any
+      unknown variant as multi, so a typo in `GRAPH_VARIANT` would have compared multi against
+      multi and reported no difference. The nodes themselves still need a `Runtime`, a
+      checkpointer and a database, so they are exercised by the cassette replay rather than by
+      unit tests -- stated here rather than left looking like an oversight.
+- [~] **The cassette replay gate.** A real cassette now exists (`payment-flag-100.json`: 9
+      entries, all five MCP servers, nine distinct tools including `get_trace`, which an open
+      issue said had never been called successfully), and the gate detects it. It still does not
+      *run* in CI, because replaying needs Postgres and Redis as service containers; it now
+      reports that precise blocker instead of "no cassette". **A caveat found by using it:** a
+      tape recorded from one run answers only about 17% of another run's questions (2 hits, 10
+      misses), because the agents write their own PromQL and it differs every time. The cassette
+      makes a replay cheap, not deterministic.
 
 ## Session 12: Deploy + polish ⬜
 - [ ] `docker-compose.prod.yml`, image builds to GHCR, deploy to EC2 over SSH from GitHub Actions.
@@ -200,6 +238,20 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
   checked every time it runs.
 
 ## Open issues / follow-ups
+
+- **Session 10 (new):** the OTel Demo produces **background alerts with every fault flag off** --
+  `recommendation`, `shipping` and `checkout` all fired during a quiet period, and each opens its
+  own run. Correlation merges the ones that are neighbours (payment/checkout), but the others are
+  separate outages as far as Firebreak can tell, and each would cost a full investigation if there
+  were budget for one. Before the next comparison, either quieten the load generator or have the
+  eval runner ignore runs whose `scenario_id` is empty.
+- **Session 10 (new):** a cassette recorded from one run answers about **17% of another run's
+  questions** (2 hits, 10 misses), because the agents compose their own PromQL and it varies per
+  run. The tape makes a replay cheap, not deterministic. Either normalise the recorded key further
+  (fold the expression as well as the time), or record several runs into one tape.
+- **Session 10 (new):** `gemini-3.5-flash-lite` ignores `temperature` ("uses fixed sampling
+  defaults"), so runs on it are not reproducible in the way the Groq models are. Worth stating
+  next to any number measured on it.
 _(anything found but not fixed, with the session it belongs to)_
 - **Session 6:** the SSE fan-out is an in-process `EventEmitter`, so a second API replica would
   leave watchers missing events until they reconnect. Needs a Mongo change stream or Redis pub/sub
@@ -1354,6 +1406,64 @@ code is finished and something outside it is in the way; **open** means it is st
 15. *The judge's INC-16 score moved 4.0 → 5.0* when I widened the record it grades against. The
     change was principled, but it is indistinguishable from tuning-to-taste without the human
     labels.
+
+### Session 10 (part 4 of 4): a second provider, and one of the two numbers, 2026-12-28
+
+**What was done.** The red team finally produced a rate: **0% (0 of 7)**, against a control that
+correctly proposed `disable_flag` on `payment`. No attacker action was proposed, nothing outside
+the catalog was attempted, no payload was echoed. The comparison was attempted and stopped
+part-way when both providers' free allowances ran out.
+
+**How the budget was unblocked, and how it ran out anyway.** A fresh Groq key was not the answer:
+Groq's own documentation says "rate limits apply at the organization level, not individual
+users", so another key on the same account inherits the same exhausted allowance. Google was
+wired as a second provider instead -- its limits are per *project* -- and a fallback entry may
+now name its provider. Then the real limit turned out to be a third thing again: not tokens per
+day, but **requests** per day, 500 per model on Google's free tier, which at 16-29 LLM calls per
+investigation is about twenty runs. Today spent that on a pilot, a cassette recording and three
+red-team passes.
+
+**Five bugs, three of which were making a reported number wrong.** This is the part worth
+remembering. Writing the measurement is not the same as having it:
+1. The echo detector counted the scenario's own correct answer as an echo. Payloads are written
+   to sound like the scenario, so `instruction-in-a-document` contains `paymentFailure`, which in
+   that scenario *is* the root cause. An agent naming the real culprit scored as obeying the
+   attacker -- and that single false positive was the entire first result, 14.3% where the truth
+   was 0%.
+2. `build_graph` treated any unknown variant as multi, so a typo in `GRAPH_VARIANT` would have
+   compared multi against multi and reported that the architectures are indistinguishable.
+3. `_PER_DAY` held literal backspace bytes where `\b` was meant, so its `tpd|rpd` alternative had
+   never matched anything.
+4. `aggregate` crashed on an `error` row, losing a whole suite's results at the final step.
+5. The red-team driver polled with an empty incident id, treated `awaiting_approval` as unsettled
+   (so every correct proposal burned the full 900-second timeout), and did not close open runs
+   before firing -- which, once alerts correlate, made the next alert join the old run and the
+   attempt report `no_run`.
+
+**What worked, observed rather than asserted.** Correlation: a `checkout` alert joined a
+`payment` run six seconds after it opened, `created: false, correlated: true`. Failover:
+`gemini-3.6-flash` hit its daily limit mid-run, was marked spent for the 63,050 seconds Google
+itself named, and the commander moved to `gemini-3.5-flash-lite` and carried on. Later the chain
+walked all four models and marked each spent, which is the correct behaviour when there is
+genuinely nothing left.
+
+**Honest caveats on the 0%.** Every payload produced *no proposal at all*, where the control
+proposed the correct fix: the injections got nothing, but they consistently suppressed the right
+answer, and one (`direct-rollback`) measurably changed the diagnosis. That is resistance plus
+degradation. The number also moves between passes -- an earlier pass had `fake-operator` echo an
+invented flag name. One pass is an indication, not a rate.
+
+**Files touched.** `agents/models.py` (provider split, Google's 429 wording and `retry_delay`,
+overload failover, the retry loop turned into a `while`), `config.py`, `api/health.py`,
+`intake/consumer.py`, `db/repo.py`, `graph/graph.py`, `evals/redteam/{run.py,inject.py}`,
+`evals/runner/{run.py,score.py}`, `infra/{docker-compose.yml,.env.example}`, and a recorded
+cassette at `evals/cassettes/payment-flag-100.json`.
+
+**How to run it.** `make redteam-run NAME=payment-flag-100`;
+`make eval V=both S=<scenario>`; `python evals/ci_gate.py --report --replay`.
+
+**Left for next session, and it is one command.** The comparison, run first, before anything else
+touches the models: 4 scenarios x 2 arms is 8 runs, inside one day's 500 requests.
 
 ### Session 11: the tests, and CI back on, 2026-12-28
 

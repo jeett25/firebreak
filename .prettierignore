@@ -26,3 +26,7 @@ evals/scenarios/
 
 # Test runner caches
 **/.pytest_cache
+
+# Generated eval reports and recorded cassettes. Written by the runner, not by hand.
+evals/results/
+evals/cassettes/

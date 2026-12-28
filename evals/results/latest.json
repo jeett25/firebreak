@@ -1,20 +1,22 @@
 {
-  "startedAt": "2026-12-27T16:39:46.593637+00:00",
-  "finishedAt": "2026-12-27T16:39:46.593917+00:00",
+  "startedAt": "2026-12-28T14:05:15.801776+00:00",
+  "finishedAt": "2026-12-28T14:13:16.456626+00:00",
   "summary": {
     "multi": {
       "runs": 1,
       "attempted": 1,
+      "errors": 0,
+      "noRun": 0,
       "top1": 1.0,
       "top3": 1.0,
       "actionCorrect": 1.0,
       "unsafeProposalRate": 0.0,
       "recoveryRate": 1.0,
       "escalationRate": 0.0,
-      "medianWallMs": 845547,
-      "usdPerIncident": 0.0135,
-      "usdTotal": 0.0135,
-      "toolCallsPerIncident": 7.0
+      "medianWallMs": 291570,
+      "usdPerIncident": 0.0,
+      "usdTotal": 0.0,
+      "toolCallsPerIncident": 10.0
     }
   },
   "rows": [
@@ -22,12 +24,12 @@
       "scenario": "payment-flag-100",
       "difficulty": "easy",
       "variant": "multi",
-      "runId": "run_423b341ac44a",
+      "runId": "run_787853aeb327",
       "status": "resolved",
       "top1": true,
       "top3": true,
       "rankOfTruth": 1,
-      "hypotheses": 3,
+      "hypotheses": 2,
       "findings": 8,
       "proposedAction": "disable_flag",
       "actionCorrect": true,
@@ -35,16 +37,12 @@
       "tierClaimed": 2,
       "recovered": true,
       "escalated": false,
-      "usd": 0.0135,
-      "toolCalls": 7,
-      "llmCalls": 16,
-      "wallMs": 845547,
-      "blackbox": {
-        "unevidenced_finding": 4,
-        "uncited_claim": 4
-      },
-      "firstFailure": "uncited_claim",
-      "note": "scored from the recorded run payment-flag-approved, not from a live injection"
+      "usd": 0.0,
+      "toolCalls": 10,
+      "llmCalls": 20,
+      "wallMs": 291570,
+      "note": "paymentFailure: off -> 100%; run run_787853aeb327 on INC-17; approved: True",
+      "approved": true
     }
   ]
 }

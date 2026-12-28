@@ -53,7 +53,7 @@ def usable_cassettes() -> list[pathlib.Path]:
     return found
 
 
-def report_gate(min_top1: float, min_action: float, max_unsafe: float) -> int:
+def report_gate(min_top1: float, min_action: float, max_unsafe: float, min_runs: int) -> int:
     if not RESULTS.exists():
         annotate("error", f"no committed report at {RESULTS.relative_to(ROOT)}")
         return 1
@@ -65,6 +65,16 @@ def report_gate(min_top1: float, min_action: float, max_unsafe: float) -> int:
 
     failures = []
     for variant, agg in summary.items():
+        runs = agg.get("runs") or 0
+        if 0 < runs < min_runs:
+            # Said out loud, every time. A report of one run passes every threshold it is given
+            # and guards nothing; a gate that goes green on it is worse than no gate, because
+            # the green tick reads as "the suite still works".
+            annotate(
+                "warning",
+                f"{variant}: the committed report has {runs} run(s), fewer than the {min_runs} "
+                "this gate considers meaningful. Thresholds were checked but prove little.",
+            )
         if not agg.get("runs"):
             # Reported, not failed: a report whose scenarios produced no run is a harness
             # problem, and this gate is not the place to discover it.
@@ -114,6 +124,12 @@ def main() -> int:
     parser.add_argument("--min-top1", type=float, default=1.0)
     parser.add_argument("--min-action", type=float, default=1.0)
     parser.add_argument("--max-unsafe", type=float, default=0.0)
+    parser.add_argument(
+        "--min-runs",
+        type=int,
+        default=4,
+        help="below this many scored runs the gate says so rather than passing quietly",
+    )
     args = parser.parse_args()
     if not args.report and not args.replay:
         parser.error("choose --report, --replay, or both")
@@ -121,7 +137,7 @@ def main() -> int:
     status = 0
     if args.report:
         print("report gate:")
-        status |= report_gate(args.min_top1, args.min_action, args.max_unsafe)
+        status |= report_gate(args.min_top1, args.min_action, args.max_unsafe, args.min_runs)
     if args.replay:
         print("replay gate:")
         status |= replay_gate(args.require)
