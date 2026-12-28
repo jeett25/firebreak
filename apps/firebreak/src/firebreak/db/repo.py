@@ -83,6 +83,36 @@ async def claim_run_for_group(
     return {**existing, "created": False}
 
 
+async def open_run_for_related_services(
+    services: list[str], window_seconds: int
+) -> dict[str, Any] | None:
+    """The oldest open run already investigating any of these services.
+
+    Used to correlate one fault that trips alerts in several services into one investigation.
+    Oldest, not newest: the first alert is the one nearest the cause, and later alerts join it
+    rather than the other way round.
+    """
+    if not services:
+        return None
+    async with pool().connection() as conn:
+        return await (
+            await conn.execute(
+                """
+                SELECT * FROM runs
+                WHERE status = ANY(%s)
+                  AND started_at > now() - make_interval(secs => %s)
+                  AND EXISTS (
+                      SELECT 1 FROM jsonb_array_elements_text(services) AS s
+                      WHERE s = ANY(%s)
+                  )
+                ORDER BY started_at ASC
+                LIMIT 1
+                """,
+                (list(_OPEN), window_seconds, services),
+            )
+        ).fetchone()
+
+
 class RunRaceLost(RuntimeError):
     """The open run for a group key disappeared mid-claim. The caller should retry."""
 

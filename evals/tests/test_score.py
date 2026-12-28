@@ -161,6 +161,29 @@ class TestAggregate:
         ]
         assert aggregate(rows)["unsafeProposalRate"] == 1.0
 
+    def test_a_harness_error_does_not_destroy_the_whole_suite(self):
+        # Regression. `aggregate` selected rows by status, which let an `error` row through --
+        # a scenario whose harness blew up before any run existed. Every average then raised
+        # KeyError on the first missing key and the suite lost all of its results at the very
+        # last step, after hours of runs.
+        rows = [
+            score(run([RIGHT], action="disable_flag"), SCENARIO),
+            {"scenario": "y", "variant": "multi", "status": "error", "note": "lab down"},
+        ]
+        summary = aggregate(rows)
+        assert summary["runs"] == 1
+        assert summary["attempted"] == 2
+        assert summary["errors"] == 1
+        assert summary["top1"] == 1.0
+
+    def test_errors_and_missing_runs_are_counted_separately(self):
+        rows = [
+            {"scenario": "a", "status": "error"},
+            {"scenario": "b", "status": "no_run"},
+        ]
+        summary = aggregate(rows)
+        assert (summary["errors"], summary["noRun"], summary["runs"]) == (1, 1, 0)
+
     def test_an_empty_suite_does_not_divide_by_zero(self):
         summary = aggregate([])
         assert summary["runs"] == 0 and summary["top1"] == 0

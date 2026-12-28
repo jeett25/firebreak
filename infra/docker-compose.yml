@@ -338,6 +338,9 @@ services:
       # Models to fall back to, in order, when the one in use has spent its daily allowance.
       LLM_FALLBACK_MODELS: ${LLM_FALLBACK_MODELS:-}
       LLM_SPENT_COOLDOWN_SECONDS: ${LLM_SPENT_COOLDOWN_SECONDS:-3600}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      ALERT_CORRELATION: ${ALERT_CORRELATION:-true}
+      ALERT_CORRELATION_WINDOW_SECONDS: ${ALERT_CORRELATION_WINDOW_SECONDS:-900}
       # Tracing, both optional. The collector only exists under the `lab` profile, so the
       # default is empty and spans are simply not exported with `make up`.
       #

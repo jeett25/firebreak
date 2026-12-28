@@ -46,28 +46,59 @@ class ModelUnavailable(RuntimeError):
     """No provider key, or the provider refused every retry."""
 
 
-def build_chat_model(model: str, *, temperature: float | None = None) -> BaseChatModel:
-    """One chat client for one model name. The provider is chosen by env, never by caller."""
-    provider = config.LLM_PROVIDER.lower()
-    if provider != "groq":
-        raise ModelUnavailable(
-            f"LLM_PROVIDER={provider!r} is not wired. Session 6 ships the Groq provider; "
-            "add the integration and a branch here to use another."
-        )
-    if not config.GROQ_API_KEY:
-        raise ModelUnavailable(
-            "GROQ_API_KEY is not set, so no agent can run. Add it to infra/.env and restart."
-        )
-    from langchain_groq import ChatGroq
+def split_provider(model: str) -> tuple[str, str]:
+    """`"google:gemini-3.5-flash-lite"` -> `("google", "gemini-3.5-flash-lite")`.
 
-    return ChatGroq(
-        model=model,
-        api_key=config.GROQ_API_KEY,  # type: ignore[arg-type]
-        temperature=config.LLM_TEMPERATURE if temperature is None else temperature,
-        timeout=config.LLM_TIMEOUT_SECONDS,
-        # Retries are handled in Meter.call so that a 429 is logged, counted and backed off
-        # with the run's deadline in view; the client's own retry knows none of that.
-        max_retries=0,
+    An unqualified name belongs to `LLM_PROVIDER`, so every existing setting keeps working.
+    The prefix exists so one fallback chain can cross providers: Groq's limits are per
+    organization, so when its day is spent, every Groq model in the chain is spent too.
+    """
+    provider, separator, bare = model.partition(":")
+    if not separator:
+        return config.LLM_PROVIDER.lower(), model
+    return provider.strip().lower(), bare.strip()
+
+
+def build_chat_model(model: str, *, temperature: float | None = None) -> BaseChatModel:
+    """One chat client for one model name, which may carry a `provider:` prefix."""
+    provider, bare = split_provider(model)
+    chosen_temperature = config.LLM_TEMPERATURE if temperature is None else temperature
+
+    if provider == "groq":
+        if not config.GROQ_API_KEY:
+            raise ModelUnavailable(
+                "GROQ_API_KEY is not set, so no agent can run. Add it to infra/.env and restart."
+            )
+        from langchain_groq import ChatGroq
+
+        return ChatGroq(
+            model=bare,
+            api_key=config.GROQ_API_KEY,  # type: ignore[arg-type]
+            temperature=chosen_temperature,
+            timeout=config.LLM_TIMEOUT_SECONDS,
+            # Retries are handled in Meter.call so that a 429 is logged, counted and backed off
+            # with the run's deadline in view; the client's own retry knows none of that.
+            max_retries=0,
+        )
+
+    if provider == "google":
+        if not config.GOOGLE_API_KEY:
+            raise ModelUnavailable(
+                f"{model!r} needs GOOGLE_API_KEY, which is not set. Add it to infra/.env and "
+                "restart, or take google: entries out of LLM_FALLBACK_MODELS."
+            )
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        return ChatGoogleGenerativeAI(
+            model=bare,
+            google_api_key=config.GOOGLE_API_KEY,  # type: ignore[arg-type]
+            temperature=chosen_temperature,
+            timeout=config.LLM_TIMEOUT_SECONDS,
+            max_retries=0,
+        )
+
+    raise ModelUnavailable(
+        f"provider {provider!r} (from {model!r}) is not wired. Known: groq, google."
     )
 
 
@@ -96,7 +127,14 @@ def _is_rate_limit(exc: Exception) -> bool:
 # day" is a wall: no wait inside a run's deadline will clear it, and retrying until the
 # retries run out is how a whole day's budget gets spent on backoff. They have to be told
 # apart before anything sensible can be done about either.
-_PER_DAY = re.compile(r"per day|(tpd|rpd)", re.IGNORECASE)
+# `per_day` and `PerDay` as well as "per day", because Google names the exhausted quota
+# metric rather than describing it in words (`limit: 50 PerDay`).
+#
+# The word boundaries are spelled \\b deliberately. They were once written as a plain
+# escape, which put real backspace characters in the pattern, and the tpd|rpd alternative
+# then matched nothing at all: a 429 naming only "TPD" read as a per-minute limit and was
+# retried until the retries ran out.
+_PER_DAY = re.compile(r"per[\s_-]?day|\b(tpd|rpd)\b", re.IGNORECASE)
 
 
 def _is_daily_limit(exc: Exception) -> bool:
@@ -167,6 +205,9 @@ def next_available(current: str) -> str | None:
 # and "try again in 11m21.696s" for a per-day one. Only the first was parsed until a day's
 # budget ran out and every wait silently fell back to the doubling guess instead.
 _RETRY_AFTER = re.compile(r"try again in (?:([0-9]+)m)?([0-9.]+)\s*s", re.IGNORECASE)
+# Google puts the wait in a structured field instead of a sentence:
+# `retry_delay { seconds: 27 }` in the gRPC error, `"retryDelay": "27s"` over REST.
+_RETRY_DELAY = re.compile(r"retry[_ ]?delay\D{0,20}?([0-9.]+)", re.IGNORECASE)
 
 
 def _requested_wait(exc: Exception) -> float | None:
@@ -185,7 +226,28 @@ def _requested_wait(exc: Exception) -> float | None:
             return minutes * 60 + float(found.group(2))
         except ValueError:
             return None
+    delay = _RETRY_DELAY.search(str(exc))
+    if delay:
+        try:
+            return float(delay.group(1))
+        except ValueError:
+            return None
     return None
+
+
+# Separate from a rate limit: the allowance is fine, the model is busy. Google returns this a
+# lot on popular models, and it is the one failure a different model fixes immediately.
+# How many times one call may change model before giving up. Two providers and four models is
+# the configured chain; without a bound, a chain where every model is busy would walk it forever.
+_MAX_MODEL_SWITCHES = 4
+
+_OVERLOADED = re.compile(
+    r"\b(503|unavailable|overloaded|high demand|try again later)\b", re.IGNORECASE
+)
+
+
+def _is_overloaded(exc: Exception) -> bool:
+    return not _is_rate_limit(exc) and bool(_OVERLOADED.search(str(exc)))
 
 
 def _is_retryable(exc: Exception) -> bool:
@@ -401,7 +463,14 @@ class Meter:
                 )
                 model, model_name = rebuild(moved), moved
 
-        for attempt in range(config.LLM_MAX_RETRIES + 1):
+        # A while loop rather than `for attempt in range(...)`, because moving to another
+        # model resets the attempt count: the new model deserves its own retries, and with a
+        # `for` the reset silently did nothing and the loop fell straight out without ever
+        # calling the model it had just switched to. `switches` bounds the whole thing, so a
+        # chain of overloaded models cannot spin.
+        attempt = 0
+        switches = 0
+        while attempt <= config.LLM_MAX_RETRIES:
             started = time.monotonic()
             booking = await pacer.reserve(estimate)
             try:
@@ -434,6 +503,9 @@ class Meter:
                             },
                         )
                         model, model_name = rebuild(moved), moved
+                        switches += 1
+                        if switches > _MAX_MODEL_SWITCHES:
+                            break
                         continue  # straight to the new model, with no backoff to serve
                     # Nothing left to fall back to. Stop now rather than backing off into
                     # a wall: the provider has said the allowance is gone for the day, and
@@ -441,6 +513,34 @@ class Meter:
                     # learn what it already said. The escalation then says the quota ran
                     # out, promptly, which is the useful answer.
                     break
+
+                # A model that keeps answering "overloaded" is not going to stop because it
+                # was asked a fourth time. Retrying is the right first move -- the spikes
+                # really are usually brief -- but once the retries are gone, moving to
+                # another model is a better answer than failing the run. The model is not
+                # marked spent: it has budget, it is just busy, so later calls may use it.
+                if (
+                    _is_overloaded(exc)
+                    and attempt == config.LLM_MAX_RETRIES
+                    and switches < _MAX_MODEL_SWITCHES
+                ):
+                    moved = next_available(model_name) if rebuild is not None else None
+                    if moved:
+                        logger.warning(
+                            "model overloaded, moving to another",
+                            extra={
+                                "fields": {
+                                    "run_id": self.run_id,
+                                    "agent": agent,
+                                    "from": model_name,
+                                    "to": moved,
+                                }
+                            },
+                        )
+                        model, model_name = rebuild(moved), moved
+                        attempt = 0
+                        switches += 1
+                        continue
 
                 if not _is_retryable(exc) or attempt == config.LLM_MAX_RETRIES:
                     break
@@ -470,6 +570,7 @@ class Meter:
                     },
                 )
                 await asyncio.sleep(wait)
+                attempt += 1
                 continue
 
             latency_ms = int((time.monotonic() - started) * 1000)

@@ -148,6 +148,27 @@ class _Model:
         return AIMessage(content=f"answered by {self.name}")
 
 
+class _BusyModel:
+    """A chat model that reports 503 "high demand" on every name but one.
+
+    Separate from `_Model` because the two failures take different paths: an exhausted
+    allowance marks the model spent process-wide, a busy one must not.
+    """
+
+    def __init__(self, name: str, works: str):
+        self.name, self.works = name, works
+        self.calls = 0
+
+    async def ainvoke(self, _messages):
+        self.calls += 1
+        if self.name != self.works:
+            raise Exception(
+                "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is "
+                "currently experiencing high demand.', 'status': 'UNAVAILABLE'}}"
+            )
+        return AIMessage(content=f"answered by {self.name}")
+
+
 def _meter() -> M.Meter:
     meter = M.Meter(run_id="r_test")
     # No database in a unit test; accounting is covered by its own assertions elsewhere.
@@ -210,3 +231,58 @@ class TestFailover:
             rebuild=lambda name: _Model(name, works="b"),
         )
         assert result.content == "answered by b"
+
+
+class TestOverloadedModels:
+    """A busy model is not an exhausted one, and a different model fixes it immediately."""
+
+    def setup_method(self):
+        M._SPENT.clear()
+        self._fallbacks = config.LLM_FALLBACK_MODELS
+        self._retries = config.LLM_MAX_RETRIES
+
+    def teardown_method(self):
+        config.LLM_FALLBACK_MODELS = self._fallbacks
+        config.LLM_MAX_RETRIES = self._retries
+        M._SPENT.clear()
+
+    def test_overload_is_told_apart_from_an_exhausted_allowance(self):
+        busy = Exception("503 UNAVAILABLE: This model is currently experiencing high demand")
+        spent = Exception("429 RESOURCE_EXHAUSTED quota exceeded, limit: 50 PerDay")
+        assert M._is_overloaded(busy) and not M._is_daily_limit(busy)
+        assert M._is_daily_limit(spent) and not M._is_overloaded(spent)
+
+    async def test_a_busy_model_is_left_for_another_and_not_marked_spent(self):
+        # Regression for two bugs at once. The switch used to be written as `attempt = 0`
+        # inside `for attempt in range(...)`, where it did nothing: the loop fell straight out
+        # and never called the model it had just moved to. And the model must NOT be marked
+        # spent -- its allowance is fine, it is only busy, so later calls may still use it.
+        config.LLM_FALLBACK_MODELS = ["b"]
+        config.LLM_MAX_RETRIES = 0
+        model = _BusyModel("a", works="b")
+        result = await _meter().call(
+            model,
+            [],
+            agent="metrics",
+            phase="tools",
+            model_name="a",
+            rebuild=lambda name: _BusyModel(name, works="b"),
+        )
+        assert result is not None
+        assert not M.is_spent("a"), "a busy model still has budget"
+
+    async def test_a_chain_where_every_model_is_busy_gives_up_instead_of_spinning(self):
+        # With no retries the walk is pure control flow, so this asserts the bound rather than
+        # sitting through four models' worth of real backoff. The backoff itself is covered by
+        # the retry tests above.
+        config.LLM_FALLBACK_MODELS = ["b", "c", "d"]
+        config.LLM_MAX_RETRIES = 0
+        with pytest.raises(M.ModelUnavailable):
+            await _meter().call(
+                _BusyModel("a", works="never"),
+                [],
+                agent="metrics",
+                phase="tools",
+                model_name="a",
+                rebuild=lambda name: _BusyModel(name, works="never"),
+            )

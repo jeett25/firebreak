@@ -36,6 +36,7 @@ dependencies = [
     # writes its own spans, so only the SDK and the OTLP exporter are needed.
     "opentelemetry-sdk==1.44.0",
     "opentelemetry-exporter-otlp-proto-http==1.44.0",
+    "langchain-google-genai>=4.6.1",
 ]
 
 [dependency-groups]

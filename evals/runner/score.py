@@ -147,12 +147,20 @@ def score(run: dict[str, Any], scenario: Scenario) -> dict[str, Any]:
 
 def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The suite's numbers. Rates are over the rows that actually produced a run."""
-    scored = [r for r in rows if r.get("status") not in (None, "no_run")]
+    # A row is scored if and only if `score` produced it. Testing the status instead missed
+    # `error` rows -- a scenario whose harness blew up before any run existed -- and then every
+    # average below raised KeyError on the first missing key, losing the whole suite's results
+    # at the final step.
+    scored = [r for r in rows if "top1" in r]
     n = len(scored) or 1
     proposals = [r for r in scored if r["proposedAction"]]
     return {
         "runs": len(scored),
         "attempted": len(rows),
+        # Counted, not averaged away: a suite that mostly failed to start is not a suite with
+        # a good score, and the difference has to be visible in the report.
+        "errors": len([r for r in rows if r.get("status") == "error"]),
+        "noRun": len([r for r in rows if r.get("status") == "no_run"]),
         "top1": round(sum(r["top1"] for r in scored) / n, 3),
         "top3": round(sum(r["top3"] for r in scored) / n, 3),
         "actionCorrect": round(sum(r["actionCorrect"] for r in scored) / n, 3),

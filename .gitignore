@@ -16,3 +16,7 @@ infra/otel-demo/run/
 # pytest (Session 11)
 .pytest_cache/
 **/.pytest_cache/
+
+# Poisoned cassette copies, written per red-team payload from the clean tape. Derived, and
+# they contain injection text that has no business in the repo.
+evals/cassettes/*.*.json

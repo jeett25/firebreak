@@ -71,6 +71,14 @@ def build_graph(checkpointer: AsyncPostgresSaver | None = None, variant: str = "
     deliberately, because the evals compare the two and a difference anywhere else would make
     that comparison meaningless.
     """
+    # Anything unrecognised used to fall through to the multi-agent graph, because the test
+    # below was written as `if variant == "single"`. A typo in GRAPH_VARIANT would then run
+    # multi while the report said single -- the eval would compare multi against multi and
+    # conclude the architectures are indistinguishable. A wrong answer that looks like a
+    # finding is worse than a crash, so this crashes.
+    if variant not in ("multi", "single"):
+        raise ValueError(f"unknown graph variant {variant!r}; expected 'multi' or 'single'")
+
     builder = StateGraph(IncidentState, context_schema=RunContext)
 
     builder.add_node("open_run", nodes.open_run)

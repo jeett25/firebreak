@@ -69,6 +69,18 @@ async def health(request: Request) -> dict[str, Any]:
             "postmortem": config.POSTMORTEM_MODEL,
             "baseline": config.BASELINE_MODEL,
             "key_configured": bool(config.GROQ_API_KEY),
+            # Which providers have a key. A `google:` entry in the chain is useless without
+            # one, and the failure would otherwise only show up at the moment the fallback is
+            # needed -- which is the worst moment to discover it.
+            "providers": {
+                "groq": bool(config.GROQ_API_KEY),
+                "google": bool(config.GOOGLE_API_KEY),
+            },
+            "unusable_fallbacks": [
+                name
+                for name in config.LLM_FALLBACK_MODELS
+                if models.split_provider(name)[0] == "google" and not config.GOOGLE_API_KEY
+            ],
             # The chain a role falls back along when a model's daily allowance is gone, and
             # which models are currently out. Worth surfacing: a deployment quietly running
             # on its third-choice model is answering questions differently from one that is

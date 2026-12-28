@@ -1447,3 +1447,56 @@ waits for a cassette and for Postgres and Redis in the workflow.
 **Interview angle:** *What does your CI gate actually guarantee?* Today: that nobody commits a
 regressed report. Not yet: that the agent still finds the root cause. Saying which is which is the
 whole point -- a gate whose scope you cannot state is a gate you are trusting on faith.
+
+## 74. One fault, one investigation (Session 10)
+
+**What it does.** When an alert arrives for a service that is a dependency-graph neighbour of a
+service already under investigation, it joins that run instead of opening a second one.
+
+**How it works.** `Intake._correlated_group_key` takes the alert's services, adds their
+neighbours from the service catalog (`rag.graph.neighbours`), and asks Postgres for the oldest
+open run touching any of them inside `ALERT_CORRELATION_WINDOW_SECONDS`. If there is one, its
+`group_key` is used for the claim, so `claim_run_for_group` returns the existing run and the
+alerts attach through the path that already existed. Oldest, not newest: the first alert is the
+one nearest the cause.
+
+**Why it is designed that way.** Alertmanager groups by alert name and service, so one broken
+dependency arrives as several groups. Measured, that cost two full investigations per injected
+fault -- 91,559 and 99,085 tokens for one outage -- and the eval scored only one of them. It is
+also wrong as a product: recognising that the checkout alert *is* the payment outage is the
+entire job. Returning `None` is always safe, and a missing catalog is caught, because
+correlation is an optimisation and losing an alert is not an acceptable price for it.
+
+**Where:** `intake/consumer.py`, `db/repo.py::open_run_for_related_services`. Watch for
+`"alert correlated into an open investigation"` in the firebreak log; verified live on
+2026-12-28, where a `checkout` alert joined a `payment` run six seconds after it opened.
+**Interview angle:** *What did grouping cost you?* Double. And the second investigation was not
+only waste: it put two incidents in front of a human for one problem, which is the thing an
+incident tracker exists to prevent.
+
+## 75. Failing over across providers, not just models (Session 10)
+
+**What it does.** A fallback entry can name its provider (`google:gemini-3.5-flash-lite`). When
+a model's daily allowance is gone, the chain can move to a different provider entirely.
+
+**How it works.** `split_provider` splits `provider:model`, and an unqualified name belongs to
+`LLM_PROVIDER`, so every existing setting keeps working. `build_chat_model` branches on the
+provider and raises a named error for one that is not wired. The spent registry keys on the
+qualified name, so the two providers' allowances are tracked separately.
+
+**Why it is designed that way.** Groq's limits are *per organization*: when its day is spent,
+every Groq model in the chain is spent with it and a chain made only of Groq models has nowhere
+to go. That was the real flaw in the first failover -- it could only move sideways. Google's
+limits are per project, which makes it an independent allowance. Wiring it also surfaced two
+bugs the Groq-shaped code had: Google reports exhaustion as `RESOURCE_EXHAUSTED`, often with no
+`429` in the text, and puts the wait in `retry_delay { seconds: 27 }` rather than a sentence.
+Both were misread. A third was older: `_PER_DAY` held literal backspace bytes where `\b` was
+meant, so its `tpd|rpd` alternative had never matched anything.
+
+**Where:** `agents/models.py`, `config.py`, `/health` reports `providers` and
+`unusable_fallbacks`. Verified in production on 2026-12-28: `gemini-3.6-flash` hit its daily
+limit, was marked spent for the 63,050 seconds Google itself named, and the commander moved to
+`gemini-3.5-flash-lite` mid-run without failing.
+**Interview angle:** *Why not just retry?* Because the two failures need opposite treatment. A
+busy model (503) is fixed by waiting or by another model; an exhausted allowance is fixed by
+neither, and retrying it spends the run's deadline learning what the provider already said.

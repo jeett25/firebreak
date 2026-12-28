@@ -362,6 +362,10 @@ def main() -> int:
             rows.append(row)
             shown = ("status", "top1", "proposedAction", "usd")
             print(f"   {json.dumps({k: row.get(k) for k in shown})}", flush=True)
+            # Without this a failed scenario printed four nulls and no reason, and the only way
+            # to learn why was to run it again.
+            if row.get("note"):
+                print(f"   note: {row['note']}", flush=True)
     if len(variants) > 1:
         set_variant("multi")
 

@@ -34,6 +34,7 @@ from redis.exceptions import TimeoutError as RedisTimeout
 from firebreak import config
 from firebreak.db import pool, repo
 from firebreak.events import bus
+from firebreak.rag import graph
 from firebreak.sevline import SevlineClient, SevlineError, SevlineUnavailable
 
 from .alerts import AlertmanagerWebhook, summarise
@@ -204,6 +205,59 @@ class Intake:
 
     # --- the work ----------------------------------------------------------------------
 
+    async def _correlated_group_key(self, facts: dict[str, Any]) -> str | None:
+        """The group key of an open run this alert should join, or None to open its own.
+
+        One broken dependency trips alerts all the way up its callers: a flag that breaks
+        `payment` breaks `checkout` too, because checkout calls payment. Alertmanager groups by
+        alert name and service, so those arrive as two groups, and each used to open a full
+        investigation -- two sets of agents reaching the same conclusion about one outage, at
+        twice the cost, and a human looking at two incidents for one problem.
+
+        An alert joins an open run when its service is a neighbour of a service already under
+        investigation, in the dependency graph the service catalog describes, and the run started
+        within the window. The *oldest* such run wins, because the first alert is the one nearest
+        the cause.
+
+        Returning None is always safe: the alert opens its own run, which is the old behaviour.
+        """
+        services = [s for s in facts.get("services") or [] if s]
+        if not services:
+            return None
+
+        # The alert's own services plus everything adjacent to them. A direct hit on a service
+        # already under investigation counts too: two alert *names* for one service (error rate
+        # and latency) are one outage, and were previously two runs.
+        related = set(services)
+        for service in services:
+            try:
+                related.update(graph.neighbours(service, config.KNOWLEDGE_ROOT))
+            except Exception:  # pragma: no cover - a missing catalog must not stop intake
+                logger.warning(
+                    "service catalog unreadable, correlating on the alert's own services only",
+                    extra={"fields": {"service": service}},
+                )
+
+        open_run = await repo.open_run_for_related_services(
+            sorted(related), config.ALERT_CORRELATION_WINDOW_SECONDS
+        )
+        if open_run is None or open_run["group_key"] == facts["group_key"]:
+            return None
+
+        logger.info(
+            "alert correlated into an open investigation",
+            extra={
+                "fields": {
+                    "run_id": open_run["id"],
+                    "joining_group_key": facts["group_key"],
+                    "run_group_key": open_run["group_key"],
+                    "run_services": open_run["services"],
+                    "alert_services": services,
+                }
+            },
+        )
+        return str(open_run["group_key"])
+
     async def ingest(self, payload: AlertmanagerWebhook) -> tuple[str, bool]:
         """Attach these alerts to a run, opening one if this outage has none.
 
@@ -229,12 +283,19 @@ class Intake:
                 return "", False
             run_id = open_run["id"]
 
+        # One fault, one investigation. See `_correlated_group_key`.
+        group_key = facts["group_key"]
+        if not only_resolved and config.ALERT_CORRELATION:
+            joined = await self._correlated_group_key(facts)
+            if joined is not None:
+                group_key = joined
+
         for attempt in range(3):
             try:
                 async with pool.pool().connection() as conn, conn.transaction():
                     run = await repo.claim_run_for_group(
                         conn,
-                        group_key=facts["group_key"],
+                        group_key=group_key,
                         run_id=run_id,
                         title=facts["title"],
                         severity=facts["severity"],
@@ -253,7 +314,7 @@ class Intake:
                         if await repo.record_alert(
                             conn,
                             run_id=run["id"],
-                            fingerprint=alert.fingerprint or facts["group_key"],
+                            fingerprint=alert.fingerprint or group_key,
                             status=alert.status,
                             labels=alert.labels,
                             annotations=alert.annotations,
@@ -276,7 +337,8 @@ class Intake:
                 "fields": {
                     "run_id": run["id"],
                     "created": created,
-                    "group_key": facts["group_key"],
+                    "group_key": group_key,
+                    "correlated": group_key != facts["group_key"],
                     "new_alerts": new_alerts,
                     "firing": facts["firing"],
                     "resolved": facts["resolved"],

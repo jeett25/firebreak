@@ -24,6 +24,15 @@ def _str(name: str, default: str = "") -> str:
     return os.environ.get(name, "").strip() or default
 
 
+def _bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name, "").strip().lower()
+    if not raw:
+        return default
+    # "false"/"0"/"no"/"off" all mean off. Anything else set deliberately means on, because a
+    # typo that silently reads as off is the worse failure for a switch that gates spending.
+    return raw not in {"false", "0", "no", "off"}
+
+
 # --- stores and services ---------------------------------------------------------------
 
 DATABASE_URL = _str("DATABASE_URL")
@@ -96,6 +105,23 @@ LLM_FALLBACK_MODELS = [
 # How long a model stays marked spent once a per-day limit has been seen. The provider states
 # the real reset in the 429 when it can, and that is preferred; this is the fallback.
 LLM_SPENT_COOLDOWN_SECONDS = _int("LLM_SPENT_COOLDOWN_SECONDS", 3600)
+
+# A second provider, so failover can cross providers and not just models. Groq's limits are per
+# organization, so once its day is spent every Groq model is spent with it and a chain made only
+# of Groq models has nowhere left to go. Google's are per project, which makes it a genuinely
+# independent allowance. Name a fallback `google:<model>` to use it.
+GOOGLE_API_KEY = _str("GOOGLE_API_KEY")
+
+# One fault often trips alerts in several services at once: a flag that breaks `payment` also
+# breaks `checkout`, because checkout calls it. Alertmanager groups by alert name and service, so
+# each one arrives as its own group and used to open its own full investigation -- two agents
+# reaching the same conclusion about the same outage, at twice the cost. When this is on, an alert
+# whose service is a dependency-graph neighbour of a service already under investigation joins
+# that run instead. Off restores the strict per-groupKey behaviour PROJECT.md 8.2 describes.
+ALERT_CORRELATION = _bool("ALERT_CORRELATION", True)
+# How far back to look for the run to join. Beyond this an alert on a neighbour is treated as a
+# new outage, which is the safer reading: unrelated things do break in the same hour.
+ALERT_CORRELATION_WINDOW_SECONDS = _int("ALERT_CORRELATION_WINDOW_SECONDS", 900)
 LLM_TIMEOUT_SECONDS = _float("LLM_TIMEOUT_SECONDS", 90.0)
 
 # USD per million tokens, from console.groq.com/docs/models. Prices move; they are env

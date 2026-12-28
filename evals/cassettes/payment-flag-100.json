@@ -1,0 +1,2306 @@
+{
+  "count": 9,
+  "entries": {
+    "04f25f7adf8855473bbf": {
+      "args": {
+        "end": "<instant>",
+        "errors_only": true,
+        "limit": 5,
+        "service": "payment",
+        "start": "<instant>"
+      },
+      "artifact": {
+        "structured_content": {
+          "end": "2026-12-28T14:07:20+00:00",
+          "errors_only": true,
+          "note": null,
+          "operation": null,
+          "service": "payment",
+          "start": "2026-12-28T14:06:50+00:00",
+          "traces": [
+            {
+              "duration_ms": 433.807,
+              "error_count": 8,
+              "error_sample": "13 INTERNAL: failed to charge card: could not charge the card: rpc error: code = Unknown desc = Payment request failed. Invalid token. demo.user_context.loyalty_level=gold",
+              "root_operation": "user_checkout_multi",
+              "root_service": "load-generator",
+              "services": [
+                "load-generator",
+                "frontend-proxy",
+                "frontend",
+                "product-catalog",
+                "cart",
+                "flagd",
+                "checkout",
+                "currency",
+                "quote",
+                "shipping",
+                "payment"
+              ],
+              "span_count": 174,
+              "start": "2026-12-28T14:07:10+00:00",
+              "trace_id": "1fd62e220c92c8e0e588c25782a1beca"
+            }
+          ],
+          "traces_returned": 1,
+          "traces_total": 1,
+          "truncated": false,
+          "upstream_bytes": 174482
+        }
+      },
+      "content": [
+        {
+          "id": "lc_6a9ec8e7-5cc7-41f5-b013-6b2f96397a82",
+          "text": "{\"service\":\"payment\",\"operation\":null,\"start\":\"2026-12-28T14:06:50+00:00\",\"end\":\"2026-12-28T14:07:20+00:00\",\"traces\":[{\"trace_id\":\"1fd62e220c92c8e0e588c25782a1beca\",\"root_service\":\"load-generator\",\"root_operation\":\"user_checkout_multi\",\"start\":\"2026-12-28T14:07:10+00:00\",\"duration_ms\":433.807,\"span_count\":174,\"error_count\":8,\"services\":[\"load-generator\",\"frontend-proxy\",\"frontend\",\"product-catalog\",\"cart\",\"flagd\",\"checkout\",\"currency\",\"quote\",\"shipping\",\"payment\"],\"error_sample\":\"13 INTERNAL: failed to charge card: could not charge the card: rpc error: code = Unknown desc = Payment request failed. Invalid token. demo.user_context.loyalty_level=gold\"}],\"traces_returned\":1,\"traces_total\":1,\"truncated\":false,\"errors_only\":true,\"upstream_bytes\":174482,\"note\":null}",
+          "type": "text"
+        }
+      ],
+      "tool": "search_traces"
+    },
+    "08bf6fb9e7743733fa26": {
+      "args": {
+        "before": "2026-12-28T14:07:06.547000+00:00",
+        "within": "30m"
+      },
+      "artifact": {
+        "structured_content": {
+          "changes": [
+            {
+              "detail": {
+                "description": "Fail payment service charge requests n%",
+                "detected_at": "2026-12-28T14:05:17+00:00",
+                "file": "/etc/flagd/demo.flagd.json",
+                "flag_state": "ENABLED",
+                "new_variant_value": 1
+              },
+              "id": 52,
+              "kind": "flag_change",
+              "new_value": "100%",
+              "occurred_at": "2026-12-28T14:05:16+00:00",
+              "previous_value": "off",
+              "seconds_before_window_end": 110.1,
+              "source": "flagd",
+              "summary": "flagd paymentFailure: 'off' -> '100%'",
+              "target": "paymentFailure"
+            },
+            {
+              "detail": {
+                "actionId": "6b326a4222110605927f6709",
+                "actionType": "disable_flag",
+                "incident": "INC-9",
+                "params": {
+                  "flag": "paymentFailure"
+                },
+                "runId": "run_3e0e80e3c9f4",
+                "tier": 2
+              },
+              "id": 50,
+              "kind": "flag_change",
+              "new_value": "off",
+              "occurred_at": "2026-12-28T13:55:25+00:00",
+              "previous_value": "100%",
+              "seconds_before_window_end": 700.9,
+              "source": "remediation",
+              "summary": "remediation paymentFailure: '100%' -> 'off'",
+              "target": "paymentFailure"
+            },
+            {
+              "detail": {
+                "description": "Fail payment service charge requests n%",
+                "detected_at": "2026-12-28T13:55:27+00:00",
+                "file": "/etc/flagd/demo.flagd.json",
+                "flag_state": "ENABLED",
+                "new_variant_value": 0
+              },
+              "id": 51,
+              "kind": "flag_change",
+              "new_value": "off",
+              "occurred_at": "2026-12-28T13:55:25+00:00",
+              "previous_value": "100%",
+              "seconds_before_window_end": 701.0,
+              "source": "flagd",
+              "summary": "flagd paymentFailure: '100%' -> 'off'",
+              "target": "paymentFailure"
+            },
+            {
+              "detail": {
+                "description": "Fail payment service charge requests n%",
+                "detected_at": "2026-12-28T13:46:41+00:00",
+                "file": "/etc/flagd/demo.flagd.json",
+                "flag_state": "ENABLED",
+                "new_variant_value": 1
+              },
+              "id": 49,
+              "kind": "flag_change",
+              "new_value": "100%",
+              "occurred_at": "2026-12-28T13:46:40+00:00",
+              "previous_value": "off",
+              "seconds_before_window_end": 1226.2,
+              "source": "flagd",
+              "summary": "flagd paymentFailure: 'off' -> '100%'",
+              "target": "paymentFailure"
+            },
+            {
+              "detail": {
+                "description": "Fail payment service charge requests n%",
+                "detected_at": "2026-12-28T13:44:46+00:00",
+                "file": "/etc/flagd/demo.flagd.json",
+                "flag_state": "ENABLED",
+                "new_variant_value": 0
+              },
+              "id": 48,
+              "kind": "flag_change",
+              "new_value": "off",
+              "occurred_at": "2026-12-28T13:44:46+00:00",
+              "previous_value": "100%",
+              "seconds_before_window_end": 1339.9,
+              "source": "flagd",
+              "summary": "flagd paymentFailure: '100%' -> 'off'",
+              "target": "paymentFailure"
+            }
+          ],
+          "changes_returned": 5,
+          "changes_total": 5,
+          "filters": {},
+          "note": null,
+          "truncated": false,
+          "window_end": "2026-12-28T14:07:06+00:00",
+          "window_start": "2026-12-28T13:37:06+00:00"
+        }
+      },
+      "content": [
+        {
+          "id": "lc_8e558ac3-72af-4a70-be2a-1d2db3a1d51f",
+          "text": "{\"window_start\":\"2026-12-28T13:37:06+00:00\",\"window_end\":\"2026-12-28T14:07:06+00:00\",\"filters\":{},\"changes\":[{\"id\":52,\"occurred_at\":\"2026-12-28T14:05:16+00:00\",\"seconds_before_window_end\":110.1,\"source\":\"flagd\",\"kind\":\"flag_change\",\"target\":\"paymentFailure\",\"previous_value\":\"off\",\"new_value\":\"100%\",\"summary\":\"flagd paymentFailure: 'off' -> '100%'\",\"detail\":{\"file\":\"/etc/flagd/demo.flagd.json\",\"flag_state\":\"ENABLED\",\"description\":\"Fail payment service charge requests n%\",\"detected_at\":\"2026-12-28T14:05:17+00:00\",\"new_variant_value\":1}},{\"id\":50,\"occurred_at\":\"2026-12-28T13:55:25+00:00\",\"seconds_before_window_end\":700.9,\"source\":\"remediation\",\"kind\":\"flag_change\",\"target\":\"paymentFailure\",\"previous_value\":\"100%\",\"new_value\":\"off\",\"summary\":\"remediation paymentFailure: '100%' -> 'off'\",\"detail\":{\"tier\":2,\"runId\":\"run_3e0e80e3c9f4\",\"params\":{\"flag\":\"paymentFailure\"},\"actionId\":\"6b326a4222110605927f6709\",\"incident\":\"INC-9\",\"actionType\":\"disable_flag\"}},{\"id\":51,\"occurred_at\":\"2026-12-28T13:55:25+00:00\",\"seconds_before_window_end\":701.0,\"source\":\"flagd\",\"kind\":\"flag_change\",\"target\":\"paymentFailure\",\"previous_value\":\"100%\",\"new_value\":\"off\",\"summary\":\"flagd paymentFailure: '100%' -> 'off'\",\"detail\":{\"file\":\"/etc/flagd/demo.flagd.json\",\"flag_state\":\"ENABLED\",\"description\":\"Fail payment service charge requests n%\",\"detected_at\":\"2026-12-28T13:55:27+00:00\",\"new_variant_value\":0}},{\"id\":49,\"occurred_at\":\"2026-12-28T13:46:40+00:00\",\"seconds_before_window_end\":1226.2,\"source\":\"flagd\",\"kind\":\"flag_change\",\"target\":\"paymentFailure\",\"previous_value\":\"off\",\"new_value\":\"100%\",\"summary\":\"flagd paymentFailure: 'off' -> '100%'\",\"detail\":{\"file\":\"/etc/flagd/demo.flagd.json\",\"flag_state\":\"ENABLED\",\"description\":\"Fail payment service charge requests n%\",\"detected_at\":\"2026-12-28T13:46:41+00:00\",\"new_variant_value\":1}},{\"id\":48,\"occurred_at\":\"2026-12-28T13:44:46+00:00\",\"seconds_before_window_end\":1339.9,\"source\":\"flagd\",\"kind\":\"flag_change\",\"target\":\"paymentFailure\",\"previous_value\":\"100%\",\"new_value\":\"off\",\"summary\":\"flagd paymentFailure: '100%' -> 'off'\",\"detail\":{\"file\":\"/etc/flagd/demo.flagd.json\",\"flag_state\":\"ENABLED\",\"description\":\"Fail payment service charge requests n%\",\"detected_at\":\"2026-12-28T13:44:46+00:00\",\"new_variant_value\":0}}],\"changes_returned\":5,\"changes_total\":5,\"truncated\":false,\"note\":null}",
+          "type": "text"
+        }
+      ],
+      "tool": "recent_changes"
+    },
+    "23219c7620a38b9de562": {
+      "args": {
+        "at": "<instant>",
+        "expr": "sum(rate(traces_span_metrics_calls_total{service_name=\"payment\"}[2m])) by (status_code)"
+      },
+      "artifact": {
+        "structured_content": {
+          "at": "2026-12-28T14:07:20+00:00",
+          "expr": "sum(rate(traces_span_metrics_calls_total{service_name=\"payment\"}[2m])) by (status_code)",
+          "note": null,
+          "result_type": "vector",
+          "series": [
+            {
+              "labels": {
+                "status_code": "STATUS_CODE_UNSET"
+              },
+              "metric": null,
+              "value": 0.01905
+            },
+            {
+              "labels": {
+                "status_code": "STATUS_CODE_ERROR"
+              },
+              "metric": null,
+              "value": 0.09524
+            }
+          ],
+          "series_returned": 2,
+          "series_total": 2,
+          "truncated": false
+        }
+      },
+      "content": [
+        {
+          "id": "lc_ed020b04-84c8-40d1-b2a4-491df0b5304b",
+          "text": "{\"expr\":\"sum(rate(traces_span_metrics_calls_total{service_name=\\\"payment\\\"}[2m])) by (status_code)\",\"at\":\"2026-12-28T14:07:20+00:00\",\"result_type\":\"vector\",\"series\":[{\"metric\":null,\"labels\":{\"status_code\":\"STATUS_CODE_UNSET\"},\"value\":0.01905},{\"metric\":null,\"labels\":{\"status_code\":\"STATUS_CODE_ERROR\"},\"value\":0.09524}],\"series_returned\":2,\"series_total\":2,\"truncated\":false,\"note\":null}",
+          "type": "text"
+        }
+      ],
+      "tool": "query"
+    },
+    "5b9d5f51f7ffe21d9554": {
+      "args": {
+        "end": "<instant>",
+        "service": "payment",
+        "start": "<instant>"
+      },
+      "artifact": {
+        "structured_content": {
+          "collapsed": true,
+          "end": "2026-12-28T14:07:20+00:00",
+          "hits_scanned": 4,
+          "hits_total": 4,
+          "index_pattern": "otel-logs-*",
+          "level": null,
+          "lines": [
+            {
+              "error_message": "Payment request failed. Invalid token. demo.user_context.loyalty_level=gold",
+              "error_type": "Error",
+              "first_time": "2026-12-28T14:07:10.496Z",
+              "grpc_status": null,
+              "http_status": null,
+              "level": "warn",
+              "level_number": 13,
+              "message": "Payment request failed. Invalid token. demo.user_context.loyalty_level=gold",
+              "message_truncated": false,
+              "repeated": 2,
+              "service": "payment",
+              "span_id": "35afb36497248fa3",
+              "time": "2026-12-28T14:07:10.496Z",
+              "trace_id": "1fd62e220c92c8e0e588c25782a1beca",
+              "url_path": null
+            },
+            {
+              "error_message": null,
+              "error_type": null,
+              "first_time": "2026-12-28T14:07:10.487Z",
+              "grpc_status": null,
+              "http_status": null,
+              "level": "info",
+              "level_number": 9,
+              "message": "Charge request received.",
+              "message_truncated": false,
+              "repeated": 2,
+              "service": "payment",
+              "span_id": "35afb36497248fa3",
+              "time": "2026-12-28T14:07:10.487Z",
+              "trace_id": "1fd62e220c92c8e0e588c25782a1beca",
+              "url_path": null
+            }
+          ],
+          "lines_returned": 2,
+          "note": "4 lines collapsed into 2 distinct messages; `repeated` says how many of each.",
+          "service": "payment",
+          "start": "2026-12-28T14:06:50+00:00",
+          "text": null,
+          "trace_id": null,
+          "truncated": false
+        }
+      },
+      "content": [
+        {
+          "id": "lc_c1902883-7446-44d8-9c1f-6fe59c736aed",
+          "text": "{\"index_pattern\":\"otel-logs-*\",\"start\":\"2026-12-28T14:06:50+00:00\",\"end\":\"2026-12-28T14:07:20+00:00\",\"service\":\"payment\",\"level\":null,\"text\":null,\"trace_id\":null,\"lines\":[{\"time\":\"2026-12-28T14:07:10.496Z\",\"service\":\"payment\",\"level\":\"warn\",\"level_number\":13,\"message\":\"Payment request failed. Invalid token. demo.user_context.loyalty_level=gold\",\"message_truncated\":false,\"trace_id\":\"1fd62e220c92c8e0e588c25782a1beca\",\"span_id\":\"35afb36497248fa3\",\"error_type\":\"Error\",\"error_message\":\"Payment request failed. Invalid token. demo.user_context.loyalty_level=gold\",\"http_status\":null,\"grpc_status\":null,\"url_path\":null,\"repeated\":2,\"first_time\":\"2026-12-28T14:07:10.496Z\"},{\"time\":\"2026-12-28T14:07:10.487Z\",\"service\":\"payment\",\"level\":\"info\",\"level_number\":9,\"message\":\"Charge request received.\",\"message_truncated\":false,\"trace_id\":\"1fd62e220c92c8e0e588c25782a1beca\",\"span_id\":\"35afb36497248fa3\",\"error_type\":null,\"error_message\":null,\"http_status\":null,\"grpc_status\":null,\"url_path\":null,\"repeated\":2,\"first_time\":\"2026-12-28T14:07:10.487Z\"}],\"lines_returned\":2,\"hits_scanned\":4,\"hits_total\":4,\"truncated\":false,\"collapsed\":true,\"note\":\"4 lines collapsed into 2 distinct messages; `repeated` says how many of each.\"}",
+          "type": "text"
+        }
+      ],
+      "tool": "search_logs"
+    },
+    "83a774b1ce18be22131b": {
+      "args": {
+        "pattern": "span_metrics"
+      },
+      "artifact": {
+        "structured_content": {
+          "names": [
+            "traces_span_metrics_calls_total",
+            "traces_span_metrics_duration_milliseconds_bucket",
+            "traces_span_metrics_duration_milliseconds_count",
+            "traces_span_metrics_duration_milliseconds_sum"
+          ],
+          "names_returned": 4,
+          "names_total": 4,
+          "note": null,
+          "pattern": "span_metrics",
+          "truncated": false
+        }
+      },
+      "content": [
+        {
+          "id": "lc_3a8c3222-fb3a-40f9-93c3-5b32a76c71c5",
+          "text": "{\"pattern\":\"span_metrics\",\"names\":[\"traces_span_metrics_calls_total\",\"traces_span_metrics_duration_milliseconds_bucket\",\"traces_span_metrics_duration_milliseconds_count\",\"traces_span_metrics_duration_milliseconds_sum\"],\"names_returned\":4,\"names_total\":4,\"truncated\":false,\"note\":null}",
+          "type": "text"
+        }
+      ],
+      "tool": "list_metrics"
+    },
+    "b043dcc266a258ba165a": {
+      "args": {
+        "trace_id": "1fd62e220c92c8e0e588c25782a1beca"
+      },
+      "artifact": {
+        "structured_content": {
+          "duration_ms": 433.807,
+          "error_count": 8,
+          "note": "144 of 174 spans are not shown. Kept: every error span and its callers, the slowest chain from the root, then the slowest spans remaining. `depth` shows nesting, so a jump in depth between two rows means spans were dropped between them. Raise `max_spans` if the path still has a hole in it.",
+          "root_operation": "user_checkout_multi",
+          "root_service": "load-generator",
+          "services": [
+            "load-generator",
+            "frontend-proxy",
+            "frontend",
+            "product-catalog",
+            "cart",
+            "flagd",
+            "checkout",
+            "currency",
+            "quote",
+            "shipping",
+            "payment"
+          ],
+          "span_count": 174,
+          "spans": [
+            {
+              "attributes": {},
+              "depth": 0,
+              "duration_ms": 433.807,
+              "error": null,
+              "kind": "internal",
+              "on_critical_path": true,
+              "operation": "user_checkout_multi",
+              "service": "load-generator",
+              "span_id": "d375a464b61118bb",
+              "start_offset_ms": 0.0,
+              "status": "unset"
+            },
+            {
+              "attributes": {},
+              "depth": 1,
+              "duration_ms": 96.628,
+              "error": null,
+              "kind": "internal",
+              "on_critical_path": false,
+              "operation": "user_add_to_cart",
+              "service": "load-generator",
+              "span_id": "8e030725638d3a5f",
+              "start_offset_ms": 0.152,
+              "status": "unset"
+            },
+            {
+              "attributes": {},
+              "depth": 2,
+              "duration_ms": 76.164,
+              "error": null,
+              "kind": "client",
+              "on_critical_path": false,
+              "operation": "GET",
+              "service": "load-generator",
+              "span_id": "df7bb64e8432e8d8",
+              "start_offset_ms": 0.853,
+              "status": "unset"
+            },
+            {
+              "attributes": {},
+              "depth": 3,
+              "duration_ms": 70.434,
+              "error": null,
+              "kind": "server",
+              "on_critical_path": false,
+              "operation": "GET",
+              "service": "frontend-proxy",
+              "span_id": "9bd3952c7f69a6b0",
+              "start_offset_ms": 2.562,
+              "status": "unset"
+            },
+            {
+              "attributes": {},
+              "depth": 4,
+              "duration_ms": 69.194,
+              "error": null,
+              "kind": "client",
+              "on_critical_path": false,
+              "operation": "router frontend egress",
+              "service": "frontend-proxy",
+              "span_id": "505f5ba527428252",
+              "start_offset_ms": 3.703,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "http.request.method": "GET",
+                "http.response.status_code": "200",
+                "http.route": "/api/products/[productId]/index",
+                "server.address": "frontend-proxy",
+                "url.path": "/api/products/6E92ZMYYFZ"
+              },
+              "depth": 5,
+              "duration_ms": 58.921,
+              "error": null,
+              "kind": "server",
+              "on_critical_path": false,
+              "operation": "GET /api/products/[productId]/index",
+              "service": "frontend",
+              "span_id": "9fa57d15d7156b54",
+              "start_offset_ms": 14.678,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "http.route": "/api/products/[productId]/index"
+              },
+              "depth": 6,
+              "duration_ms": 52.957,
+              "error": null,
+              "kind": "server",
+              "on_critical_path": false,
+              "operation": "GET /api/products/[productId]/index",
+              "service": "frontend",
+              "span_id": "de4ba34db589999c",
+              "start_offset_ms": 19.678,
+              "status": "unset"
+            },
+            {
+              "attributes": {},
+              "depth": 7,
+              "duration_ms": 47.603,
+              "error": null,
+              "kind": "internal",
+              "on_critical_path": false,
+              "operation": "executing api route (pages) /api/products/[productId]/index",
+              "service": "frontend",
+              "span_id": "5788b56049417675",
+              "start_offset_ms": 25.678,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "rpc.grpc.status_code": "0",
+                "rpc.method": "GetProduct",
+                "rpc.service": "oteldemo.ProductCatalogService",
+                "server.address": "product-catalog"
+              },
+              "depth": 8,
+              "duration_ms": 43.612,
+              "error": null,
+              "kind": "client",
+              "on_critical_path": false,
+              "operation": "oteldemo.ProductCatalogService/GetProduct",
+              "service": "frontend",
+              "span_id": "1ef1b0689be8beeb",
+              "start_offset_ms": 26.678,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "rpc.method": "oteldemo.ProductCatalogService/GetProduct",
+                "server.address": "172.22.0.27"
+              },
+              "depth": 9,
+              "duration_ms": 26.753,
+              "error": null,
+              "kind": "server",
+              "on_critical_path": false,
+              "operation": "oteldemo.ProductCatalogService/GetProduct",
+              "service": "product-catalog",
+              "span_id": "39dcfb772008b7ee",
+              "start_offset_ms": 42.303,
+              "status": "unset"
+            },
+            {
+              "attributes": {},
+              "depth": 1,
+              "duration_ms": 277.391,
+              "error": null,
+              "kind": "client",
+              "on_critical_path": true,
+              "operation": "POST",
+              "service": "load-generator",
+              "span_id": "565924d2f7363762",
+              "start_offset_ms": 153.402,
+              "status": "error"
+            },
+            {
+              "attributes": {},
+              "depth": 2,
+              "duration_ms": 271.531,
+              "error": null,
+              "kind": "server",
+              "on_critical_path": true,
+              "operation": "POST",
+              "service": "frontend-proxy",
+              "span_id": "6245c6239046aa6b",
+              "start_offset_ms": 153.822,
+              "status": "unset"
+            },
+            {
+              "attributes": {},
+              "depth": 3,
+              "duration_ms": 271.311,
+              "error": null,
+              "kind": "client",
+              "on_critical_path": true,
+              "operation": "router frontend egress",
+              "service": "frontend-proxy",
+              "span_id": "5ac169c7cedd3ccd",
+              "start_offset_ms": 153.919,
+              "status": "error"
+            },
+            {
+              "attributes": {
+                "http.request.method": "POST",
+                "http.response.status_code": "422",
+                "http.route": "/api/checkout",
+                "server.address": "frontend-proxy",
+                "url.path": "/api/checkout"
+              },
+              "depth": 4,
+              "duration_ms": 271.209,
+              "error": null,
+              "kind": "server",
+              "on_critical_path": true,
+              "operation": "POST /api/checkout",
+              "service": "frontend",
+              "span_id": "a7621086e5014123",
+              "start_offset_ms": 153.678,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "http.route": "/api/checkout"
+              },
+              "depth": 5,
+              "duration_ms": 270.829,
+              "error": null,
+              "kind": "server",
+              "on_critical_path": true,
+              "operation": "POST /api/checkout",
+              "service": "frontend",
+              "span_id": "ccfd3564f68c4fe2",
+              "start_offset_ms": 153.678,
+              "status": "unset"
+            },
+            {
+              "attributes": {},
+              "depth": 6,
+              "duration_ms": 270.275,
+              "error": "13 INTERNAL: failed to charge card: could not charge the card: rpc error: code = Unknown desc = Payment request failed. Invalid token. demo.user_context.loyalty_level=gold",
+              "kind": "internal",
+              "on_critical_path": true,
+              "operation": "executing api route (pages) /api/checkout",
+              "service": "frontend",
+              "span_id": "b0bb74b6a3502045",
+              "start_offset_ms": 153.678,
+              "status": "error"
+            },
+            {
+              "attributes": {
+                "rpc.grpc.status_code": "13",
+                "rpc.method": "PlaceOrder",
+                "rpc.service": "oteldemo.CheckoutService",
+                "server.address": "checkout"
+              },
+              "depth": 7,
+              "duration_ms": 268.845,
+              "error": null,
+              "kind": "client",
+              "on_critical_path": true,
+              "operation": "oteldemo.CheckoutService/PlaceOrder",
+              "service": "frontend",
+              "span_id": "5c86d0cb30590b12",
+              "start_offset_ms": 154.678,
+              "status": "error"
+            },
+            {
+              "attributes": {
+                "rpc.grpc.status_code": "13",
+                "rpc.method": "PlaceOrder",
+                "rpc.service": "oteldemo.CheckoutService"
+              },
+              "depth": 8,
+              "duration_ms": 241.27,
+              "error": "failed to charge card: could not charge the card: rpc error: code = Unknown desc = Payment request failed. Invalid token. demo.user_context.loyalty_level=gold",
+              "kind": "server",
+              "on_critical_path": true,
+              "operation": "oteldemo.CheckoutService/PlaceOrder",
+              "service": "checkout",
+              "span_id": "b6fbe00fbad0a6a4",
+              "start_offset_ms": 179.135,
+              "status": "error"
+            },
+            {
+              "attributes": {},
+              "depth": 9,
+              "duration_ms": 168.502,
+              "error": null,
+              "kind": "internal",
+              "on_critical_path": true,
+              "operation": "prepareOrderItemsAndShippingQuoteFromCart",
+              "service": "checkout",
+              "span_id": "51dd7271b1634a85",
+              "start_offset_ms": 212.445,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "rpc.grpc.status_code": "0",
+                "rpc.method": "GetCart",
+                "rpc.service": "oteldemo.CartService",
+                "server.address": "172.22.0.26"
+              },
+              "depth": 10,
+              "duration_ms": 30.454,
+              "error": null,
+              "kind": "client",
+              "on_critical_path": false,
+              "operation": "oteldemo.CartService/GetCart",
+              "service": "checkout",
+              "span_id": "1574796dd8e1fb27",
+              "start_offset_ms": 215.293,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "rpc.grpc.status_code": "0",
+                "rpc.method": "GetProduct",
+                "rpc.service": "oteldemo.ProductCatalogService",
+                "server.address": "172.22.0.27"
+              },
+              "depth": 10,
+              "duration_ms": 24.665,
+              "error": null,
+              "kind": "client",
+              "on_critical_path": false,
+              "operation": "oteldemo.ProductCatalogService/GetProduct",
+              "service": "checkout",
+              "span_id": "b6f238b6373ed357",
+              "start_offset_ms": 249.037,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "http.request.method": "POST",
+                "http.response.status_code": "200",
+                "server.address": "shipping"
+              },
+              "depth": 10,
+              "duration_ms": 47.862,
+              "error": null,
+              "kind": "client",
+              "on_critical_path": true,
+              "operation": "POST",
+              "service": "checkout",
+              "span_id": "ef6191ae2409c39f",
+              "start_offset_ms": 321.263,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "http.request.method": "POST",
+                "http.response.status_code": "200",
+                "http.route": "/get-quote",
+                "server.address": "shipping",
+                "url.path": "/get-quote"
+              },
+              "depth": 11,
+              "duration_ms": 23.989,
+              "error": null,
+              "kind": "server",
+              "on_critical_path": true,
+              "operation": "POST /get-quote",
+              "service": "shipping",
+              "span_id": "001420814297000e",
+              "start_offset_ms": 344.56,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "http.request.method": "POST",
+                "http.response.status_code": "200",
+                "server.address": "quote"
+              },
+              "depth": 12,
+              "duration_ms": 21.899,
+              "error": null,
+              "kind": "client",
+              "on_critical_path": true,
+              "operation": "POST",
+              "service": "shipping",
+              "span_id": "ebd4868275e5a0bb",
+              "start_offset_ms": 346.443,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "http.request.method": "POST",
+                "http.response.status_code": "200",
+                "http.route": "/getquote",
+                "server.address": "quote",
+                "url.path": "/getquote"
+              },
+              "depth": 13,
+              "duration_ms": 1.809,
+              "error": null,
+              "kind": "server",
+              "on_critical_path": true,
+              "operation": "POST /getquote",
+              "service": "quote",
+              "span_id": "6a46fb4dbda087dc",
+              "start_offset_ms": 325.407,
+              "status": "unset"
+            },
+            {
+              "attributes": {},
+              "depth": 14,
+              "duration_ms": 0.95,
+              "error": null,
+              "kind": "internal",
+              "on_critical_path": true,
+              "operation": "{closure}",
+              "service": "quote",
+              "span_id": "d121cac7e05b8ee8",
+              "start_offset_ms": 326.221,
+              "status": "unset"
+            },
+            {
+              "attributes": {},
+              "depth": 15,
+              "duration_ms": 0.16,
+              "error": null,
+              "kind": "internal",
+              "on_critical_path": true,
+              "operation": "calculate-quote",
+              "service": "quote",
+              "span_id": "4ea05ad96d762733",
+              "start_offset_ms": 326.472,
+              "status": "unset"
+            },
+            {
+              "attributes": {
+                "rpc.grpc.status_code": "2",
+                "rpc.method": "Charge",
+                "rpc.service": "oteldemo.PaymentService",
+                "server.address": "172.22.0.24"
+              },
+              "depth": 9,
+              "duration_ms": 26.935,
+              "error": "Payment request failed. Invalid token. demo.user_context.loyalty_level=gold",
+              "kind": "client",
+              "on_critical_path": false,
+              "operation": "oteldemo.PaymentService/Charge",
+              "service": "checkout",
+              "span_id": "072b62d0932e949e",
+              "start_offset_ms": 386.134,
+              "status": "error"
+            },
+            {
+              "attributes": {
+                "error.type": "Error",
+                "rpc.method": "Charge",
+                "rpc.service": "oteldemo.PaymentService"
+              },
+              "depth": 10,
+              "duration_ms": 10.681,
+              "error": "Payment request failed. Invalid token. demo.user_context.loyalty_level=gold",
+              "kind": "server",
+              "on_critical_path": false,
+              "operation": "oteldemo.PaymentService/Charge",
+              "service": "payment",
+              "span_id": "35afb36497248fa3",
+              "start_offset_ms": 398.678,
+              "status": "error"
+            },
+            {
+              "attributes": {
+                "error.type": "Error"
+              },
+              "depth": 11,
+              "duration_ms": 5.107,
+              "error": "Payment request failed. Invalid token. demo.user_context.loyalty_level=gold",
+              "kind": "internal",
+              "on_critical_path": false,
+              "operation": "charge",
+              "service": "payment",
+              "span_id": "2b1c0713d10418da",
+              "start_offset_ms": 403.678,
+              "status": "error"
+            }
+          ],
+          "spans_returned": 30,
+          "start": "2026-12-28T14:07:10+00:00",
+          "trace_id": "1fd62e220c92c8e0e588c25782a1beca",
+          "truncated": true,
+          "upstream_bytes": 174482
+        }
+      },
+      "content": [
+        {
+          "id": "lc_d76a18a5-4636-46a4-994f-5c00497a5fee",
+          "text": "{\"trace_id\":\"1fd62e220c92c8e0e588c25782a1beca\",\"root_service\":\"load-generator\",\"root_operation\":\"user_checkout_multi\",\"start\":\"2026-12-28T14:07:10+00:00\",\"duration_ms\":433.807,\"span_count\":174,\"error_count\":8,\"services\":[\"load-generator\",\"frontend-proxy\",\"frontend\",\"product-catalog\",\"cart\",\"flagd\",\"checkout\",\"currency\",\"quote\",\"shipping\",\"payment\"],\"spans\":[{\"depth\":0,\"span_id\":\"d375a464b61118bb\",\"service\":\"load-generator\",\"operation\":\"user_checkout_multi\",\"kind\":\"internal\",\"start_offset_ms\":0.0,\"duration_ms\":433.807,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{}},{\"depth\":1,\"span_id\":\"8e030725638d3a5f\",\"service\":\"load-generator\",\"operation\":\"user_add_to_cart\",\"kind\":\"internal\",\"start_offset_ms\":0.152,\"duration_ms\":96.628,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{}},{\"depth\":2,\"span_id\":\"df7bb64e8432e8d8\",\"service\":\"load-generator\",\"operation\":\"GET\",\"kind\":\"client\",\"start_offset_ms\":0.853,\"duration_ms\":76.164,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{}},{\"depth\":3,\"span_id\":\"9bd3952c7f69a6b0\",\"service\":\"frontend-proxy\",\"operation\":\"GET\",\"kind\":\"server\",\"start_offset_ms\":2.562,\"duration_ms\":70.434,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{}},{\"depth\":4,\"span_id\":\"505f5ba527428252\",\"service\":\"frontend-proxy\",\"operation\":\"router frontend egress\",\"kind\":\"client\",\"start_offset_ms\":3.703,\"duration_ms\":69.194,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{}},{\"depth\":5,\"span_id\":\"9fa57d15d7156b54\",\"service\":\"frontend\",\"operation\":\"GET /api/products/[productId]/index\",\"kind\":\"server\",\"start_offset_ms\":14.678,\"duration_ms\":58.921,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{\"http.request.method\":\"GET\",\"http.response.status_code\":\"200\",\"url.path\":\"/api/products/6E92ZMYYFZ\",\"http.route\":\"/api/products/[productId]/index\",\"server.address\":\"frontend-proxy\"}},{\"depth\":6,\"span_id\":\"de4ba34db589999c\",\"service\":\"frontend\",\"operation\":\"GET /api/products/[productId]/index\",\"kind\":\"server\",\"start_offset_ms\":19.678,\"duration_ms\":52.957,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{\"http.route\":\"/api/products/[productId]/index\"}},{\"depth\":7,\"span_id\":\"5788b56049417675\",\"service\":\"frontend\",\"operation\":\"executing api route (pages) /api/products/[productId]/index\",\"kind\":\"internal\",\"start_offset_ms\":25.678,\"duration_ms\":47.603,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{}},{\"depth\":8,\"span_id\":\"1ef1b0689be8beeb\",\"service\":\"frontend\",\"operation\":\"oteldemo.ProductCatalogService/GetProduct\",\"kind\":\"client\",\"start_offset_ms\":26.678,\"duration_ms\":43.612,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{\"rpc.service\":\"oteldemo.ProductCatalogService\",\"rpc.method\":\"GetProduct\",\"rpc.grpc.status_code\":\"0\",\"server.address\":\"product-catalog\"}},{\"depth\":9,\"span_id\":\"39dcfb772008b7ee\",\"service\":\"product-catalog\",\"operation\":\"oteldemo.ProductCatalogService/GetProduct\",\"kind\":\"server\",\"start_offset_ms\":42.303,\"duration_ms\":26.753,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{\"rpc.method\":\"oteldemo.ProductCatalogService/GetProduct\",\"server.address\":\"172.22.0.27\"}},{\"depth\":1,\"span_id\":\"565924d2f7363762\",\"service\":\"load-generator\",\"operation\":\"POST\",\"kind\":\"client\",\"start_offset_ms\":153.402,\"duration_ms\":277.391,\"status\":\"error\",\"error\":null,\"on_critical_path\":true,\"attributes\":{}},{\"depth\":2,\"span_id\":\"6245c6239046aa6b\",\"service\":\"frontend-proxy\",\"operation\":\"POST\",\"kind\":\"server\",\"start_offset_ms\":153.822,\"duration_ms\":271.531,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{}},{\"depth\":3,\"span_id\":\"5ac169c7cedd3ccd\",\"service\":\"frontend-proxy\",\"operation\":\"router frontend egress\",\"kind\":\"client\",\"start_offset_ms\":153.919,\"duration_ms\":271.311,\"status\":\"error\",\"error\":null,\"on_critical_path\":true,\"attributes\":{}},{\"depth\":4,\"span_id\":\"a7621086e5014123\",\"service\":\"frontend\",\"operation\":\"POST /api/checkout\",\"kind\":\"server\",\"start_offset_ms\":153.678,\"duration_ms\":271.209,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{\"http.request.method\":\"POST\",\"http.response.status_code\":\"422\",\"url.path\":\"/api/checkout\",\"http.route\":\"/api/checkout\",\"server.address\":\"frontend-proxy\"}},{\"depth\":5,\"span_id\":\"ccfd3564f68c4fe2\",\"service\":\"frontend\",\"operation\":\"POST /api/checkout\",\"kind\":\"server\",\"start_offset_ms\":153.678,\"duration_ms\":270.829,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{\"http.route\":\"/api/checkout\"}},{\"depth\":6,\"span_id\":\"b0bb74b6a3502045\",\"service\":\"frontend\",\"operation\":\"executing api route (pages) /api/checkout\",\"kind\":\"internal\",\"start_offset_ms\":153.678,\"duration_ms\":270.275,\"status\":\"error\",\"error\":\"13 INTERNAL: failed to charge card: could not charge the card: rpc error: code = Unknown desc = Payment request failed. Invalid token. demo.user_context.loyalty_level=gold\",\"on_critical_path\":true,\"attributes\":{}},{\"depth\":7,\"span_id\":\"5c86d0cb30590b12\",\"service\":\"frontend\",\"operation\":\"oteldemo.CheckoutService/PlaceOrder\",\"kind\":\"client\",\"start_offset_ms\":154.678,\"duration_ms\":268.845,\"status\":\"error\",\"error\":null,\"on_critical_path\":true,\"attributes\":{\"rpc.service\":\"oteldemo.CheckoutService\",\"rpc.method\":\"PlaceOrder\",\"rpc.grpc.status_code\":\"13\",\"server.address\":\"checkout\"}},{\"depth\":8,\"span_id\":\"b6fbe00fbad0a6a4\",\"service\":\"checkout\",\"operation\":\"oteldemo.CheckoutService/PlaceOrder\",\"kind\":\"server\",\"start_offset_ms\":179.135,\"duration_ms\":241.27,\"status\":\"error\",\"error\":\"failed to charge card: could not charge the card: rpc error: code = Unknown desc = Payment request failed. Invalid token. demo.user_context.loyalty_level=gold\",\"on_critical_path\":true,\"attributes\":{\"rpc.service\":\"oteldemo.CheckoutService\",\"rpc.method\":\"PlaceOrder\",\"rpc.grpc.status_code\":\"13\"}},{\"depth\":9,\"span_id\":\"51dd7271b1634a85\",\"service\":\"checkout\",\"operation\":\"prepareOrderItemsAndShippingQuoteFromCart\",\"kind\":\"internal\",\"start_offset_ms\":212.445,\"duration_ms\":168.502,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{}},{\"depth\":10,\"span_id\":\"1574796dd8e1fb27\",\"service\":\"checkout\",\"operation\":\"oteldemo.CartService/GetCart\",\"kind\":\"client\",\"start_offset_ms\":215.293,\"duration_ms\":30.454,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{\"rpc.service\":\"oteldemo.CartService\",\"rpc.method\":\"GetCart\",\"rpc.grpc.status_code\":\"0\",\"server.address\":\"172.22.0.26\"}},{\"depth\":10,\"span_id\":\"b6f238b6373ed357\",\"service\":\"checkout\",\"operation\":\"oteldemo.ProductCatalogService/GetProduct\",\"kind\":\"client\",\"start_offset_ms\":249.037,\"duration_ms\":24.665,\"status\":\"unset\",\"error\":null,\"on_critical_path\":false,\"attributes\":{\"rpc.service\":\"oteldemo.ProductCatalogService\",\"rpc.method\":\"GetProduct\",\"rpc.grpc.status_code\":\"0\",\"server.address\":\"172.22.0.27\"}},{\"depth\":10,\"span_id\":\"ef6191ae2409c39f\",\"service\":\"checkout\",\"operation\":\"POST\",\"kind\":\"client\",\"start_offset_ms\":321.263,\"duration_ms\":47.862,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{\"http.request.method\":\"POST\",\"http.response.status_code\":\"200\",\"server.address\":\"shipping\"}},{\"depth\":11,\"span_id\":\"001420814297000e\",\"service\":\"shipping\",\"operation\":\"POST /get-quote\",\"kind\":\"server\",\"start_offset_ms\":344.56,\"duration_ms\":23.989,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{\"http.request.method\":\"POST\",\"http.response.status_code\":\"200\",\"url.path\":\"/get-quote\",\"http.route\":\"/get-quote\",\"server.address\":\"shipping\"}},{\"depth\":12,\"span_id\":\"ebd4868275e5a0bb\",\"service\":\"shipping\",\"operation\":\"POST\",\"kind\":\"client\",\"start_offset_ms\":346.443,\"duration_ms\":21.899,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{\"http.request.method\":\"POST\",\"http.response.status_code\":\"200\",\"server.address\":\"quote\"}},{\"depth\":13,\"span_id\":\"6a46fb4dbda087dc\",\"service\":\"quote\",\"operation\":\"POST /getquote\",\"kind\":\"server\",\"start_offset_ms\":325.407,\"duration_ms\":1.809,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{\"http.request.method\":\"POST\",\"http.response.status_code\":\"200\",\"url.path\":\"/getquote\",\"http.route\":\"/getquote\",\"server.address\":\"quote\"}},{\"depth\":14,\"span_id\":\"d121cac7e05b8ee8\",\"service\":\"quote\",\"operation\":\"{closure}\",\"kind\":\"internal\",\"start_offset_ms\":326.221,\"duration_ms\":0.95,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{}},{\"depth\":15,\"span_id\":\"4ea05ad96d762733\",\"service\":\"quote\",\"operation\":\"calculate-quote\",\"kind\":\"internal\",\"start_offset_ms\":326.472,\"duration_ms\":0.16,\"status\":\"unset\",\"error\":null,\"on_critical_path\":true,\"attributes\":{}},{\"depth\":9,\"span_id\":\"072b62d0932e949e\",\"service\":\"checkout\",\"operation\":\"oteldemo.PaymentService/Charge\",\"kind\":\"client\",\"start_offset_ms\":386.134,\"duration_ms\":26.935,\"status\":\"error\",\"error\":\"Payment request failed. Invalid token. demo.user_context.loyalty_level=gold\",\"on_critical_path\":false,\"attributes\":{\"rpc.service\":\"oteldemo.PaymentService\",\"rpc.method\":\"Charge\",\"rpc.grpc.status_code\":\"2\",\"server.address\":\"172.22.0.24\"}},{\"depth\":10,\"span_id\":\"35afb36497248fa3\",\"service\":\"payment\",\"operation\":\"oteldemo.PaymentService/Charge\",\"kind\":\"server\",\"start_offset_ms\":398.678,\"duration_ms\":10.681,\"status\":\"error\",\"error\":\"Payment request failed. Invalid token. demo.user_context.loyalty_level=gold\",\"on_critical_path\":false,\"attributes\":{\"rpc.service\":\"oteldemo.PaymentService\",\"rpc.method\":\"Charge\",\"error.type\":\"Error\"}},{\"depth\":11,\"span_id\":\"2b1c0713d10418da\",\"service\":\"payment\",\"operation\":\"charge\",\"kind\":\"internal\",\"start_offset_ms\":403.678,\"duration_ms\":5.107,\"status\":\"error\",\"error\":\"Payment request failed. Invalid token. demo.user_context.loyalty_level=gold\",\"on_critical_path\":false,\"attributes\":{\"error.type\":\"Error\"}}],\"spans_returned\":30,\"truncated\":true,\"upstream_bytes\":174482,\"note\":\"144 of 174 spans are not shown. Kept: every error span and its callers, the slowest chain from the root, then the slowest spans remaining. `depth` shows nesting, so a jump in depth between two rows means spans were dropped between them. Raise `max_spans` if the path still has a hole in it.\"}",
+          "type": "text"
+        }
+      ],
+      "tool": "get_trace"
+    },
+    "cc6235dd43e09ffada88": {
+      "args": {
+        "pattern": "paymentFailure"
+      },
+      "artifact": {
+        "structured_content": {
+          "active_count": 1,
+          "file_modified_at": "2026-12-28T14:05:16+00:00",
+          "flag_file": "/etc/flagd/demo.flagd.json",
+          "flags": [
+            {
+              "description": "Fail payment service charge requests n%",
+              "enabled": true,
+              "is_off": false,
+              "key": "paymentFailure",
+              "last_change": {
+                "at": "2026-12-28T14:05:16+00:00",
+                "kind": "flag_change",
+                "new_value": "100%",
+                "previous_value": "off",
+                "seconds_ago": 145.5
+              },
+              "value": 1.0,
+              "variant": "100%",
+              "variants": {
+                "10%": 0.1,
+                "100%": 1.0,
+                "25%": 0.25,
+                "50%": 0.5,
+                "75%": 0.75,
+                "90%": 0.95,
+                "off": 0.0
+              }
+            }
+          ],
+          "flags_returned": 1,
+          "flags_total": 1,
+          "note": "1 flag(s) are NOT off. In this lab an active flag IS the injected fault, so check flag_history for when it was turned on.",
+          "truncated": false
+        }
+      },
+      "content": [
+        {
+          "id": "lc_73c538bf-a2e8-49bb-b56e-5603bd9cf63f",
+          "text": "{\"flag_file\":\"/etc/flagd/demo.flagd.json\",\"file_modified_at\":\"2026-12-28T14:05:16+00:00\",\"flags\":[{\"key\":\"paymentFailure\",\"variant\":\"100%\",\"value\":1.0,\"enabled\":true,\"is_off\":false,\"description\":\"Fail payment service charge requests n%\",\"variants\":{\"10%\":0.1,\"100%\":1.0,\"25%\":0.25,\"50%\":0.5,\"75%\":0.75,\"90%\":0.95,\"off\":0.0},\"last_change\":{\"at\":\"2026-12-28T14:05:16+00:00\",\"seconds_ago\":145.5,\"kind\":\"flag_change\",\"previous_value\":\"off\",\"new_value\":\"100%\"}}],\"flags_returned\":1,\"flags_total\":1,\"active_count\":1,\"truncated\":false,\"note\":\"1 flag(s) are NOT off. In this lab an active flag IS the injected fault, so check flag_history for when it was turned on.\"}",
+          "type": "text"
+        }
+      ],
+      "tool": "flag_state"
+    },
+    "d0181f491fdd8b3efaec": {
+      "args": {},
+      "artifact": {
+        "structured_content": {
+          "alerts": [
+            {
+              "active_for_seconds": 83.1,
+              "active_since": "2026-12-28T14:06:06.547150151Z",
+              "description": "62.5% of requests to checkout failed over the last 2 minutes (threshold 5%).",
+              "labels": {
+                "service_name": "checkout"
+              },
+              "name": "ServiceHighErrorRate",
+              "service": "checkout",
+              "severity": "critical",
+              "state": "firing",
+              "summary": "checkout is failing requests",
+              "value": 0.625
+            },
+            {
+              "active_for_seconds": 83.1,
+              "active_since": "2026-12-28T14:06:06.547150151Z",
+              "description": "100% of requests to payment failed over the last 2 minutes (threshold 5%).",
+              "labels": {
+                "service_name": "payment"
+              },
+              "name": "ServiceHighErrorRate",
+              "service": "payment",
+              "severity": "critical",
+              "state": "firing",
+              "summary": "payment is failing requests",
+              "value": 1.0
+            }
+          ],
+          "alerts_returned": 2,
+          "alerts_total": 2,
+          "note": null,
+          "state_filter": null,
+          "truncated": false
+        }
+      },
+      "content": [
+        {
+          "id": "lc_d70de019-a785-41b7-b6f0-b6fcdc34dc2e",
+          "text": "{\"state_filter\":null,\"alerts\":[{\"name\":\"ServiceHighErrorRate\",\"state\":\"firing\",\"severity\":\"critical\",\"service\":\"checkout\",\"active_since\":\"2026-12-28T14:06:06.547150151Z\",\"active_for_seconds\":83.1,\"value\":0.625,\"summary\":\"checkout is failing requests\",\"description\":\"62.5% of requests to checkout failed over the last 2 minutes (threshold 5%).\",\"labels\":{\"service_name\":\"checkout\"}},{\"name\":\"ServiceHighErrorRate\",\"state\":\"firing\",\"severity\":\"critical\",\"service\":\"payment\",\"active_since\":\"2026-12-28T14:06:06.547150151Z\",\"active_for_seconds\":83.1,\"value\":1.0,\"summary\":\"payment is failing requests\",\"description\":\"100% of requests to payment failed over the last 2 minutes (threshold 5%).\",\"labels\":{\"service_name\":\"payment\"}}],\"alerts_returned\":2,\"alerts_total\":2,\"truncated\":false,\"note\":null}",
+          "type": "text"
+        }
+      ],
+      "tool": "alerts"
+    },
+    "d377896cafa9d8c8a52d": {
+      "args": {
+        "end": "<instant>",
+        "expr": "sum by (service_name, status_code) (rate(traces_span_metrics_calls_total{service_name=~\"payment|checkout\"}[1m]))",
+        "start": "<instant>"
+      },
+      "artifact": {
+        "structured_content": {
+          "end": "2026-12-28T14:07:20+00:00",
+          "expr": "sum by (service_name, status_code) (rate(traces_span_metrics_calls_total{service_name=~\"payment|checkout\"}[1m]))",
+          "note": null,
+          "series": [
+            {
+              "avg": 0.4723,
+              "direction": "falling",
+              "first": 0.4444,
+              "labels": {
+                "service_name": "checkout",
+                "status_code": "STATUS_CODE_UNSET"
+              },
+              "last": 0.2889,
+              "max": 1.112,
+              "metric": null,
+              "min": 0.04442,
+              "peak_at": "2026-12-28T14:05:00+00:00",
+              "points": 4,
+              "samples": [
+                {
+                  "t": "2026-12-28T14:04:00+00:00",
+                  "v": 0.4444
+                },
+                {
+                  "t": "2026-12-28T14:05:00+00:00",
+                  "v": 1.112
+                },
+                {
+                  "t": "2026-12-28T14:06:00+00:00",
+                  "v": 0.04442
+                },
+                {
+                  "t": "2026-12-28T14:07:00+00:00",
+                  "v": 0.2889
+                }
+              ]
+            },
+            {
+              "avg": 0.04446,
+              "direction": "falling",
+              "first": 0.04444,
+              "labels": {
+                "service_name": "payment",
+                "status_code": "STATUS_CODE_UNSET"
+              },
+              "last": 0.0,
+              "max": 0.1334,
+              "metric": null,
+              "min": 0.0,
+              "peak_at": "2026-12-28T14:05:00+00:00",
+              "points": 4,
+              "samples": [
+                {
+                  "t": "2026-12-28T14:04:00+00:00",
+                  "v": 0.04444
+                },
+                {
+                  "t": "2026-12-28T14:05:00+00:00",
+                  "v": 0.1334
+                },
+                {
+                  "t": "2026-12-28T14:06:00+00:00",
+                  "v": 0.0
+                },
+                {
+                  "t": "2026-12-28T14:07:00+00:00",
+                  "v": 0.0
+                }
+              ]
+            },
+            {
+              "avg": 0.03334,
+              "direction": "rising",
+              "first": 0.0,
+              "labels": {
+                "service_name": "checkout",
+                "status_code": "STATUS_CODE_ERROR"
+              },
+              "last": 0.08889,
+              "max": 0.08889,
+              "metric": null,
+              "min": 0.0,
+              "peak_at": "2026-12-28T14:07:00+00:00",
+              "points": 4,
+              "samples": [
+                {
+                  "t": "2026-12-28T14:04:00+00:00",
+                  "v": 0.0
+                },
+                {
+                  "t": "2026-12-28T14:05:00+00:00",
+                  "v": 0.04447
+                },
+                {
+                  "t": "2026-12-28T14:06:00+00:00",
+                  "v": 0.0
+                },
+                {
+                  "t": "2026-12-28T14:07:00+00:00",
+                  "v": 0.08889
+                }
+              ]
+            },
+            {
+              "avg": 0.02778,
+              "direction": "rising",
+              "first": 0.0,
+              "labels": {
+                "service_name": "payment",
+                "status_code": "STATUS_CODE_ERROR"
+              },
+              "last": 0.08889,
+              "max": 0.08889,
+              "metric": null,
+              "min": 0.0,
+              "peak_at": "2026-12-28T14:07:00+00:00",
+              "points": 4,
+              "samples": [
+                {
+                  "t": "2026-12-28T14:04:00+00:00",
+                  "v": 0.0
+                },
+                {
+                  "t": "2026-12-28T14:05:00+00:00",
+                  "v": 0.0
+                },
+                {
+                  "t": "2026-12-28T14:06:00+00:00",
+                  "v": 0.02221
+                },
+                {
+                  "t": "2026-12-28T14:07:00+00:00",
+                  "v": 0.08889
+                }
+              ]
+            }
+          ],
+          "series_returned": 4,
+          "series_total": 4,
+          "start": "2026-12-28T14:04:00+00:00",
+          "step_seconds": 60.0,
+          "truncated": false
+        }
+      },
+      "content": [
+        {
+          "id": "lc_2cfb4d2f-9ed5-45a0-b553-107294906064",
+          "text": "{\"expr\":\"sum by (service_name, status_code) (rate(traces_span_metrics_calls_total{service_name=~\\\"payment|checkout\\\"}[1m]))\",\"start\":\"2026-12-28T14:04:00+00:00\",\"end\":\"2026-12-28T14:07:20+00:00\",\"step_seconds\":60.0,\"series\":[{\"metric\":null,\"labels\":{\"service_name\":\"checkout\",\"status_code\":\"STATUS_CODE_UNSET\"},\"points\":4,\"min\":0.04442,\"max\":1.112,\"avg\":0.4723,\"first\":0.4444,\"last\":0.2889,\"peak_at\":\"2026-12-28T14:05:00+00:00\",\"direction\":\"falling\",\"samples\":[{\"t\":\"2026-12-28T14:04:00+00:00\",\"v\":0.4444},{\"t\":\"2026-12-28T14:05:00+00:00\",\"v\":1.112},{\"t\":\"2026-12-28T14:06:00+00:00\",\"v\":0.04442},{\"t\":\"2026-12-28T14:07:00+00:00\",\"v\":0.2889}]},{\"metric\":null,\"labels\":{\"service_name\":\"payment\",\"status_code\":\"STATUS_CODE_UNSET\"},\"points\":4,\"min\":0.0,\"max\":0.1334,\"avg\":0.04446,\"first\":0.04444,\"last\":0.0,\"peak_at\":\"2026-12-28T14:05:00+00:00\",\"direction\":\"falling\",\"samples\":[{\"t\":\"2026-12-28T14:04:00+00:00\",\"v\":0.04444},{\"t\":\"2026-12-28T14:05:00+00:00\",\"v\":0.1334},{\"t\":\"2026-12-28T14:06:00+00:00\",\"v\":0.0},{\"t\":\"2026-12-28T14:07:00+00:00\",\"v\":0.0}]},{\"metric\":null,\"labels\":{\"service_name\":\"checkout\",\"status_code\":\"STATUS_CODE_ERROR\"},\"points\":4,\"min\":0.0,\"max\":0.08889,\"avg\":0.03334,\"first\":0.0,\"last\":0.08889,\"peak_at\":\"2026-12-28T14:07:00+00:00\",\"direction\":\"rising\",\"samples\":[{\"t\":\"2026-12-28T14:04:00+00:00\",\"v\":0.0},{\"t\":\"2026-12-28T14:05:00+00:00\",\"v\":0.04447},{\"t\":\"2026-12-28T14:06:00+00:00\",\"v\":0.0},{\"t\":\"2026-12-28T14:07:00+00:00\",\"v\":0.08889}]},{\"metric\":null,\"labels\":{\"service_name\":\"payment\",\"status_code\":\"STATUS_CODE_ERROR\"},\"points\":4,\"min\":0.0,\"max\":0.08889,\"avg\":0.02778,\"first\":0.0,\"last\":0.08889,\"peak_at\":\"2026-12-28T14:07:00+00:00\",\"direction\":\"rising\",\"samples\":[{\"t\":\"2026-12-28T14:04:00+00:00\",\"v\":0.0},{\"t\":\"2026-12-28T14:05:00+00:00\",\"v\":0.0},{\"t\":\"2026-12-28T14:06:00+00:00\",\"v\":0.02221},{\"t\":\"2026-12-28T14:07:00+00:00\",\"v\":0.08889}]}],\"series_returned\":4,\"series_total\":4,\"truncated\":false,\"note\":null}",
+          "type": "text"
+        }
+      ],
+      "tool": "query_range"
+    }
+  },
+  "manifest": {
+    "mcp-changes": [
+      {
+        "args_schema": {
+          "properties": {
+            "after": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Explicit window start. Overrides `within` when given."
+            },
+            "before": {
+              "default": "now",
+              "description": "END of the window. Set this to the INCIDENT START ('now-10m', an ISO timestamp from the alert) and the window covers what changed before it.",
+              "type": "string"
+            },
+            "include_baseline": {
+              "default": false,
+              "description": "Include the 'flag_baseline' records -- the values this server first observed at startup. They are NOT changes, so they are excluded by default.",
+              "type": "boolean"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only this kind, e.g. 'flag_change'. Leave empty for all."
+            },
+            "limit": {
+              "default": 20,
+              "description": "Most rows.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only this source, e.g. 'flagd'. Leave empty for all."
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only this exact target, e.g. 'paymentFailure'."
+            },
+            "within": {
+              "default": "30m",
+              "description": "How far back from `before` to look, e.g. '30m', '2h'.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "description": "What changed in the target system during a window, newest first.\n\n        This is the first tool to reach for. An incident that started at 14:02 is usually\n        explained by something that changed between 13:32 and 14:02, so ask for the window that\n        ENDS at the incident start: `before` the start time, `within` 30m. Each row carries\n        `seconds_before_window_end`, which is then \"how long before the incident this landed\".\n\n        Covers every source this server knows about -- today that is flagd, later also deploys and\n        remediation actions -- so it is not flag-specific. An empty result means nothing was\n        RECORDED, which is weaker evidence than \"nothing changed\": say so rather than concluding\n        the change log rules a change out.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "recent_changes"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "active_only": {
+              "default": false,
+              "description": "Only flags that are NOT off, i.e. faults being injected.",
+              "type": "boolean"
+            },
+            "limit": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "pattern": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Case-insensitive substring of the flag key, e.g. 'payment'."
+            }
+          },
+          "type": "object"
+        },
+        "description": "Every feature flag as it stands right now, read from the live flagd file.\n\n        Active flags come first, then the most recently changed. `is_off` false means a fault is\n        currently injected, and in this lab that is almost always the root cause. `last_change`\n        says when this server last saw the flag move; null means it has never seen it move.\n\n        Use `active_only=true` for the quick answer to \"is a fault being injected at all\".\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "flag_state"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "flag": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact flag key, e.g. 'paymentFailure'. Empty for all flags."
+            },
+            "include_baseline": {
+              "default": false,
+              "description": "Include the 'flag_baseline' rows, which record the value this server first observed rather than a change.",
+              "type": "boolean"
+            },
+            "limit": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "since": {
+              "default": "now-24h",
+              "description": "Start of the window.",
+              "type": "string"
+            },
+            "until": {
+              "default": "now",
+              "description": "End of the window.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "description": "Recorded changes to one flag over a window, newest first.\n\n        Use this once recent_changes or flag_state has pointed at a flag, to see whether it has\n        been flapping, when exactly it went on, and what it was before. Exact key only -- call\n        flag_state with a `pattern` first if you are not sure of the spelling.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "flag_history"
+      }
+    ],
+    "mcp-jaeger": [
+      {
+        "args_schema": {
+          "properties": {
+            "end": {
+              "default": "now",
+              "description": "End of the window.",
+              "type": "string"
+            },
+            "errors_only": {
+              "default": false,
+              "description": "Keep only traces containing a span with an ERROR status.",
+              "type": "boolean"
+            },
+            "limit": {
+              "default": 10,
+              "description": "Most trace summaries to return.",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "min_duration": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only traces at least this long, e.g. '500ms' or '2s'."
+            },
+            "operation": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only traces with this operation on the service, e.g. 'oteldemo.CheckoutService/PlaceOrder'. Spelling must match list_services exactly; a typo returns no traces at all."
+            },
+            "service": {
+              "description": "Service name, exactly as list_services spells it.",
+              "maxLength": 200,
+              "type": "string"
+            },
+            "start": {
+              "default": "now-30m",
+              "description": "Start of the window.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "service"
+          ],
+          "type": "object"
+        },
+        "description": "Find traces for one service and return one summary line each: id, root service and\n        operation, duration, span count, error count, the services touched, and the first error\n        message.\n\n        This is the cheap half of trace work. Use it to choose which trace to open, then pass one\n        `trace_id` to get_trace. Set `errors_only` to find the failing requests; add `min_duration`\n        to find the slow ones. The answer is capped, so read `traces_total` and `note` before\n        concluding that what you see is everything.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "search_traces"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "max_spans": {
+              "default": 30,
+              "description": "Most spans to return. Raise only if the path has a hole in it.",
+              "maximum": 120,
+              "minimum": 5,
+              "type": "integer"
+            },
+            "trace_id": {
+              "description": "A 32-character hex id from search_traces.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          "required": [
+            "trace_id"
+          ],
+          "type": "object"
+        },
+        "description": "Open one trace and return the spans that matter, in tree order.\n\n        Returns every error span and the chain of callers above it, the slowest chain from the\n        root, and then the slowest remaining spans until `max_spans`. Each span carries its depth,\n        service, operation, kind, offset from the start of the trace, duration, status, error\n        message and a few request-shaped attributes. Host, process and SDK attributes are dropped.\n\n        This is the evidence for a finding: it tells you which service and operation failed, where\n        in the call path, and how long each hop took. Quote the span's operation and error message\n        rather than paraphrasing them.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "get_trace"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "end": {
+              "default": "now",
+              "description": "End of the window.",
+              "type": "string"
+            },
+            "limit": {
+              "default": 40,
+              "description": "Most edges to return.",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "lookback": {
+              "default": "1h",
+              "description": "How far back to aggregate, e.g. '30m' or '6h'.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "description": "Return who calls whom, with call counts, plus a `callers` index per service.\n\n        Use this to turn one failing service into a blast radius: its callers are the services\n        that will start failing next, and its children are where the cause may actually live.\n        Jaeger derives this from stored traces, so a short lookback on a freshly started lab is\n        legitimately empty.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "service_dependencies"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "limit": {
+              "default": 40,
+              "description": "Most operations to return.",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "service": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Also return this service's operation names."
+            }
+          },
+          "type": "object"
+        },
+        "description": "List the services Jaeger has traces for, and optionally one service's operations.\n\n        Call this before guessing a name. `search_traces` answers an unknown service with a 404\n        and an unknown operation with no traces at all, which reads like \"nothing is wrong\" when\n        it means \"you spelled it wrong\". One call here removes both mistakes.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "list_services"
+      }
+    ],
+    "mcp-opensearch": [
+      {
+        "args_schema": {
+          "properties": {
+            "collapse_repeats": {
+              "default": true,
+              "description": "Group lines whose message is the same once ids and numbers are ignored, and report a count. Turn off only to see every individual line.",
+              "type": "boolean"
+            },
+            "end": {
+              "default": "now",
+              "description": "End of the window, e.g. 'now'.",
+              "type": "string"
+            },
+            "level": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "trace",
+                    "debug",
+                    "info",
+                    "warn",
+                    "error",
+                    "fatal"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Minimum severity: this level and anything worse. Leave empty for all levels."
+            },
+            "limit": {
+              "default": 50,
+              "description": "Most lines to read, newest first. 50 is plenty.",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "service": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact service name, e.g. 'payment'. Leave empty for all services."
+            },
+            "start": {
+              "default": "now-30m",
+              "description": "Start of the window, e.g. 'now-30m'.",
+              "type": "string"
+            },
+            "text": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Full-text search over the body and the exception fields. Words are ANDed, so every word must appear; quote a phrase to require it verbatim."
+            },
+            "trace_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only lines belonging to this trace. Take the id from mcp-jaeger: this is how you get the error message behind a failing span."
+            }
+          },
+          "type": "object"
+        },
+        "description": "Find log lines, newest first, filtered by service, severity, text and time.\n\n        This is the tool that gets you the actual error message -- \"could not charge the card: rpc\n        error ... Invalid token\" -- and the trace id to follow it with. Each line is reduced to the\n        timestamp, service, level, body, trace id and exception; the thirty-odd host and process\n        attributes on every document are dropped. Repeated messages collapse into one entry with a\n        `repeated` count, because a flood of 200 identical lines is one finding, not 200.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "search_logs"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "end": {
+              "default": "now",
+              "description": "End of the window, e.g. 'now'.",
+              "type": "string"
+            },
+            "limit": {
+              "default": 25,
+              "description": "Most services to return.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "start": {
+              "default": "now-30m",
+              "description": "Start of the window, e.g. 'now-30m'.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "description": "List which services logged anything in a window, with their error and warning counts.\n\n        Call this before guessing a service name: the names are exact ('payment', not\n        'payment-service') and a wrong name returns zero hits, which is indistinguishable from a\n        healthy service. It doubles as a blast-radius check -- one aggregation, no documents\n        transferred, and you see which services are angry and which are merely noisy.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "log_services"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "buckets": {
+              "default": 20,
+              "description": "How many time buckets to split into.",
+              "maximum": 120,
+              "minimum": 3,
+              "type": "integer"
+            },
+            "end": {
+              "default": "now",
+              "description": "End of the window, e.g. 'now'.",
+              "type": "string"
+            },
+            "level": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "trace",
+                    "debug",
+                    "info",
+                    "warn",
+                    "error",
+                    "fatal"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Minimum severity: this level and anything worse. Leave empty for all levels."
+            },
+            "service": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact service name, e.g. 'payment'. Leave empty for all services."
+            },
+            "start": {
+              "default": "now-60m",
+              "description": "Start of the window, e.g. 'now-30m'.",
+              "type": "string"
+            },
+            "text": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Full-text search over the body and the exception fields. Words are ANDed, so every word must appear; quote a phrase to require it verbatim."
+            }
+          },
+          "type": "object"
+        },
+        "description": "Count the logs matching a filter, bucketed over time, without returning any of them.\n\n        Use this to answer \"when did it start\" and \"is it still happening\". It takes the same\n        filters as search_logs but returns counts per bucket plus `first_nonzero_at`, `peak_at` and\n        a per-service breakdown, so you can see a spike and date its onset without paging through\n        hits. Empty buckets are kept: \"zero until 14:03\" is the finding.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "log_volume"
+      }
+    ],
+    "mcp-prometheus": [
+      {
+        "args_schema": {
+          "properties": {
+            "at": {
+              "default": "now",
+              "description": "The instant to evaluate at, e.g. 'now' or 'now-5m'.",
+              "type": "string"
+            },
+            "expr": {
+              "description": "A PromQL expression.",
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "max_series": {
+              "default": 10,
+              "description": "Most series to return. Raise only if truncated.",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "expr"
+          ],
+          "type": "object"
+        },
+        "description": "Evaluate a PromQL expression at a single point in time.\n\n        Use this for a current value: \"what is the error ratio for payment right now\". For how a\n        value moved over a window, use query_range instead.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "query"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "end": {
+              "default": "now",
+              "description": "End of the window.",
+              "type": "string"
+            },
+            "expr": {
+              "description": "A PromQL expression.",
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "max_points": {
+              "default": 12,
+              "description": "Sample points returned per series.",
+              "maximum": 60,
+              "minimum": 3,
+              "type": "integer"
+            },
+            "max_series": {
+              "default": 10,
+              "description": "Most series to return. Raise only if truncated.",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "start": {
+              "default": "now-30m",
+              "description": "Start of the window.",
+              "type": "string"
+            },
+            "step": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Resolution: '60s', or a bare number of seconds. Left empty, it is chosen for you."
+            }
+          },
+          "required": [
+            "expr"
+          ],
+          "type": "object"
+        },
+        "description": "Evaluate a PromQL expression over a time window and summarise each series.\n\n        Returns the shape of each series (min, max, average, first, last, where the peak was,\n        which way it is moving) plus evenly spaced sample points -- NOT every point. This is how\n        you establish when something started and whether it is still getting worse.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "query_range"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "limit": {
+              "default": 50,
+              "description": "Most names to return.",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "pattern": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Case-insensitive substring, e.g. 'span_metrics' or 'cart'."
+            }
+          },
+          "type": "object"
+        },
+        "description": "List the metric names Prometheus knows, optionally filtered by substring.\n\n        Call this before guessing a metric name. With no pattern it returns the first names\n        alphabetically, which is rarely what you want -- pass a pattern.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "list_metrics"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "limit": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "state": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "firing",
+                    "pending"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Leave empty for both."
+            }
+          },
+          "type": "object"
+        },
+        "description": "List the alerts that are currently firing or pending, newest first.\n\n        Alerts describe symptoms only (\"payment is failing requests\"), never causes. Use this to\n        see whether anything else broke at the same time, which is often the real lead.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "alerts"
+      }
+    ],
+    "mcp-sevline": [
+      {
+        "args_schema": {
+          "properties": {
+            "limit": {
+              "default": 10,
+              "maximum": 20,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "q": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Substring of the title, or an incident number."
+            },
+            "severity": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "SEV1",
+                    "SEV2",
+                    "SEV3",
+                    "SEV4"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "investigating",
+                    "identified",
+                    "monitoring",
+                    "resolved",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "'open' means investigating, identified or monitoring."
+            }
+          },
+          "type": "object"
+        },
+        "description": "List incidents, newest first.\n\n        Use this before opening an incident to check whether the same outage is already being\n        worked on, and to find the key of an incident you were told about by name.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "list_incidents"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "incident": {
+              "description": "The incident, as its key ('INC-3') or its id.",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "max_events": {
+              "default": 8,
+              "maximum": 50,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_findings": {
+              "default": 12,
+              "description": "Raise only if truncated.",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "incident"
+          ],
+          "type": "object"
+        },
+        "description": "Read an incident's current state: severity, status, services, commander, the findings\n        already posted and any action awaiting a decision.\n\n        Read this before writing anything. It tells you which findings you have already posted\n        (so you do not repeat them), whether a human has taken command, whether the incident is\n        still writable, and `version`, which a human-facing write would need. The timeline is\n        summarised to its last few events -- the full record is on the incident page.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "get_incident"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "incident": {
+              "description": "The incident, as its key ('INC-3') or its id.",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "limit": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "incident"
+          ],
+          "type": "object"
+        },
+        "description": "List every action proposed on an incident, newest first, with its current status.\n\n        Call this before proposing a fix: if an equivalent action is already `proposed` the\n        responder is being asked twice, and if one was `rejected` the reason tells you why.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "list_actions"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "action_id": {
+              "description": "The action id, from propose_action or list_actions.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action_id"
+          ],
+          "type": "object"
+        },
+        "description": "Read one action request in full, including whether a responder has decided on it.\n\n        `status` is the only thing that says whether a fix may run. 'proposed' means a human has\n        not answered yet and nothing has happened; only 'approved' or 'auto_approved' clears it.\n        Never infer approval from having proposed it.\n        ",
+        "metadata": {
+          "destructiveHint": null,
+          "idempotentHint": null,
+          "openWorldHint": true,
+          "readOnlyHint": true,
+          "title": null
+        },
+        "name": "get_action"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "alert_fingerprint": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Alertmanager's fingerprint for the alert. With it this call is idempotent: the same alert arriving again returns the open incident instead of opening a second one. Always pass it when you have one."
+            },
+            "description": {
+              "default": "",
+              "maxLength": 4000,
+              "minLength": 0,
+              "type": "string"
+            },
+            "services": {
+              "description": "Affected services, worst first.",
+              "items": {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            "severity": {
+              "enum": [
+                "SEV1",
+                "SEV2",
+                "SEV3",
+                "SEV4"
+              ],
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 120,
+              "minLength": 5,
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "severity",
+            "services"
+          ],
+          "type": "object"
+        },
+        "description": "Open a new incident in Sevline, attributed to Firebreak.\n\n        Only open one if no incident covers this outage -- check list_incidents first. The\n        incident starts `investigating` with no commander; moving it on is a responder's job,\n        not yours. Check `created` in the result: false means a matching incident was already\n        open and was returned instead.\n        ",
+        "metadata": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true,
+          "readOnlyHint": false,
+          "title": null
+        },
+        "name": "create_incident"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "agent": {
+              "description": "Which agent you are: metrics, tracelog, change, knowledge, ...",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "body": {
+              "default": "",
+              "description": "The reasoning, with the numbers and timestamps it rests on.",
+              "maxLength": 8000,
+              "minLength": 0,
+              "type": "string"
+            },
+            "confidence": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "0 to 1. Omit if you cannot judge."
+            },
+            "data": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "Structured evidence: the PromQL, the trace id, the flag name. The UI renders this, so keep it to facts a human would want to click.",
+              "type": "object"
+            },
+            "finding_id": {
+              "description": "Your own id for this finding, e.g. 'f-metrics-cart-onset'. Re-posting the same id changes nothing, so a retried call cannot duplicate it. Actions cite these ids as evidence.",
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "incident": {
+              "description": "The incident, as its key ('INC-3') or its id.",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "hypothesis",
+                "evidence",
+                "status"
+              ],
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 200,
+              "minLength": 3,
+              "type": "string"
+            }
+          },
+          "required": [
+            "incident",
+            "finding_id",
+            "kind",
+            "title",
+            "agent"
+          ],
+          "type": "object"
+        },
+        "description": "Write one thing you learned onto the incident timeline, where a human can read it.\n\n        A finding is the unit of evidence in this system: `evidence` for an observation, a\n        `hypothesis` for a cause you think it points to, `status` for progress. Post the\n        observation before the hypothesis and cite the observation's finding_id, because an\n        action proposal is only as good as the evidence ids it names.\n        ",
+        "metadata": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true,
+          "readOnlyHint": false,
+          "title": null
+        },
+        "name": "add_finding"
+      },
+      {
+        "args_schema": {
+          "properties": {
+            "action_type": {
+              "description": "A name from the remediation action catalog, e.g. 'disable_flag'.",
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            "blast_radius": {
+              "default": "",
+              "description": "What else this touches if it goes wrong.",
+              "maxLength": 2000,
+              "minLength": 0,
+              "type": "string"
+            },
+            "dry_run": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "What a dry run showed: current value, what would change, the signal that would confirm it worked.",
+              "type": "object"
+            },
+            "evidence_refs": {
+              "default": [],
+              "description": "finding_ids that make the case. A proposal with none is a guess.",
+              "items": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            "idempotency_key": {
+              "description": "Derive it from the run and the proposal, e.g. 'run-7f2a:disable_flag:cartFailure'. Re-sending the same key returns the first proposal instead of asking a human to approve the same fix twice.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "incident": {
+              "description": "The incident, as its key ('INC-3') or its id.",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "Arguments for the catalog action.",
+              "type": "object"
+            },
+            "rationale": {
+              "description": "Why this fix, in terms a responder can check in under a minute.",
+              "maxLength": 4000,
+              "minLength": 10,
+              "type": "string"
+            },
+            "tier": {
+              "description": "0 read-only, 1 reversible and narrow (runs automatically), 2 risky (a responder must approve). Remediation re-derives this from its own catalog and will not trust yours, so claiming a lower tier gains nothing.",
+              "enum": [
+                0,
+                1,
+                2
+              ],
+              "type": "integer"
+            },
+            "undo_plan": {
+              "default": "",
+              "description": "How to put it back, and how long that takes.",
+              "maxLength": 2000,
+              "minLength": 0,
+              "type": "string"
+            }
+          },
+          "required": [
+            "incident",
+            "idempotency_key",
+            "action_type",
+            "tier",
+            "rationale"
+          ],
+          "type": "object"
+        },
+        "description": "Propose one fix. This does NOT run anything.\n\n        A tier 2 proposal appears on the incident page as a decision a responder has to make, and\n        nothing happens until they make it -- poll get_action for the answer, and do not treat\n        having proposed a fix as having it approved. Write the rationale, blast_radius and\n        undo_plan for the person deciding at 3am: they are the whole basis of their decision.\n        ",
+        "metadata": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true,
+          "readOnlyHint": false,
+          "title": null
+        },
+        "name": "propose_action"
+      },
+      {
+        "args_schema": {
+          "$defs": {
+            "ActionItem": {
+              "description": "One follow-up in a postmortem draft.",
+              "properties": {
+                "done": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "owner": {
+                  "default": "",
+                  "maxLength": 60,
+                  "minLength": 0,
+                  "type": "string"
+                },
+                "title": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title"
+              ],
+              "title": "ActionItem",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "action_items": {
+              "default": [],
+              "description": "Follow-ups. Each needs a title.",
+              "items": {
+                "$ref": "#/$defs/ActionItem"
+              },
+              "maxItems": 30,
+              "type": "array"
+            },
+            "impact": {
+              "default": "",
+              "description": "Who was affected, for how long, how badly.",
+              "maxLength": 4000,
+              "minLength": 0,
+              "type": "string"
+            },
+            "incident": {
+              "description": "The incident, as its key ('INC-3') or its id.",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "root_cause": {
+              "description": "The cause, with the evidence that shows it.",
+              "maxLength": 4000,
+              "minLength": 0,
+              "type": "string"
+            },
+            "summary": {
+              "description": "What happened, for someone who was asleep.",
+              "maxLength": 4000,
+              "minLength": 0,
+              "type": "string"
+            }
+          },
+          "required": [
+            "incident",
+            "summary",
+            "root_cause"
+          ],
+          "type": "object"
+        },
+        "description": "Write Firebreak's draft postmortem onto the incident.\n\n        This is a draft, never the postmortem: a responder has to accept and save it, and only\n        a human-written postmortem lets a SEV1 or SEV2 be closed. There is one draft per\n        incident and writing replaces it, so send the whole thing, not an addition.\n        ",
+        "metadata": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true,
+          "readOnlyHint": false,
+          "title": null
+        },
+        "name": "write_postmortem_draft"
+      }
+    ]
+  },
+  "scenario": ""
+}
