@@ -33,6 +33,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
+from firebreak.agents.models import build_chat_model
 from firebreak.events import bus
 from firebreak.tools.shape import describe_args, shape_result
 
@@ -153,11 +154,23 @@ async def run_tools(
         return phase
 
     bound = model.bind_tools(tools)
+
+    def rebind(name: str) -> Any:
+        """The same tools bound to another model, for failover."""
+        return build_chat_model(name).bind_tools(tools)
+
     by_name = {tool.name: tool for tool in tools}
     history = list(messages)
 
     while len(phase.records) < max_calls:
-        reply = await meter.call(bound, history, agent=agent, phase="tools", model_name=model_name)
+        reply = await meter.call(
+            bound,
+            history,
+            agent=agent,
+            phase="tools",
+            model_name=model_name,
+            rebuild=rebind,
+        )
         if not isinstance(reply, AIMessage):
             break
         history.append(reply)

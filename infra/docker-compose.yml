@@ -332,6 +332,12 @@ services:
       RUN_DEADLINE_SECONDS: ${RUN_DEADLINE_SECONDS:-600}
       AGENT_MAX_TOOL_CALLS: ${AGENT_MAX_TOOL_CALLS:-4}
       MAX_CONCURRENT_RUNS: ${MAX_CONCURRENT_RUNS:-2}
+      # Tokens per minute the process may spend; 0 does not pace. Needed on a free tier,
+      # where the ceiling is a rate and no amount of retrying gets under it.
+      LLM_TPM_BUDGET: ${LLM_TPM_BUDGET:-0}
+      # Models to fall back to, in order, when the one in use has spent its daily allowance.
+      LLM_FALLBACK_MODELS: ${LLM_FALLBACK_MODELS:-}
+      LLM_SPENT_COOLDOWN_SECONDS: ${LLM_SPENT_COOLDOWN_SECONDS:-3600}
       # Tracing, both optional. The collector only exists under the `lab` profile, so the
       # default is empty and spans are simply not exported with `make up`.
       #

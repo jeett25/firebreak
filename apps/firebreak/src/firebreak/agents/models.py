@@ -91,12 +91,82 @@ def _is_rate_limit(exc: Exception) -> bool:
     return "429" in text or "rate limit" in text or "rate_limit" in text
 
 
+# The two 429s read almost identically and mean opposite things. "tokens per minute" is a
+# sliding window: wait the few seconds the provider names and the call succeeds. "tokens per
+# day" is a wall: no wait inside a run's deadline will clear it, and retrying until the
+# retries run out is how a whole day's budget gets spent on backoff. They have to be told
+# apart before anything sensible can be done about either.
+_PER_DAY = re.compile(r"per day|(tpd|rpd)", re.IGNORECASE)
+
+
+def _is_daily_limit(exc: Exception) -> bool:
+    return _is_rate_limit(exc) and bool(_PER_DAY.search(str(exc)))
+
+
+# --- which models still have budget -------------------------------------------------------
+#
+# Process-wide, like the request gate, because the allowance belongs to the organisation and
+# not to a run. A model marked spent here is skipped by every run until its cooldown passes.
+_SPENT: dict[str, float] = {}
+
+
+def mark_spent(model: str, seconds: float) -> None:
+    until = time.monotonic() + max(seconds, 1.0)
+    _SPENT[model] = max(_SPENT.get(model, 0.0), until)
+    logger.warning(
+        "model marked spent",
+        extra={"fields": {"model": model, "for_s": round(seconds), "reason": "daily limit"}},
+    )
+
+
+def is_spent(model: str) -> bool:
+    until = _SPENT.get(model)
+    if until is None:
+        return False
+    if time.monotonic() >= until:
+        del _SPENT[model]
+        return False
+    return True
+
+
+def spent_models() -> dict[str, int]:
+    """What is currently marked spent, and for how many more seconds. For `/health`."""
+    now = time.monotonic()
+    return {model: int(until - now) for model, until in _SPENT.items() if until > now}
+
+
+def fallback_chain(primary: str) -> list[str]:
+    """The models to try for this role, in order, without repeats."""
+    chain = [primary, *config.LLM_FALLBACK_MODELS]
+    seen: list[str] = []
+    for name in chain:
+        if name and name not in seen:
+            seen.append(name)
+    return seen
+
+
+def next_available(current: str) -> str | None:
+    """The next model in the chain that is not spent, or None if they all are."""
+    chain = fallback_chain(current)
+    try:
+        start = chain.index(current) + 1
+    except ValueError:
+        start = 0
+    for name in chain[start:]:
+        if not is_spent(name):
+            return name
+    return None
+
+
 # Groq's 429 body states the wait exactly: "Please try again in 3.27s". Honouring it beats
 # guessing, because the limit is tokens per minute rather than requests -- the window slides,
 # so a doubling backoff either waits far too long or retries far too early, and both waste a
 # run's deadline. Measured against the free tier's 8,000 TPM, this is the difference between
 # a specialist finishing and a specialist exhausting its retries.
-_RETRY_AFTER = re.compile(r"try again in ([0-9.]+)\s*s", re.IGNORECASE)
+# Two shapes, because the provider uses both: "try again in 3.27s" for a per-minute window
+# and "try again in 11m21.696s" for a per-day one. Only the first was parsed until a day's
+# budget ran out and every wait silently fell back to the doubling guess instead.
+_RETRY_AFTER = re.compile(r"try again in (?:([0-9]+)m)?([0-9.]+)\s*s", re.IGNORECASE)
 
 
 def _requested_wait(exc: Exception) -> float | None:
@@ -111,7 +181,8 @@ def _requested_wait(exc: Exception) -> float | None:
     found = _RETRY_AFTER.search(str(exc))
     if found:
         try:
-            return float(found.group(1))
+            minutes = float(found.group(1) or 0)
+            return minutes * 60 + float(found.group(2))
         except ValueError:
             return None
     return None
@@ -142,6 +213,96 @@ def request_gate() -> asyncio.Semaphore:
     if _REQUEST_GATE is None:
         _REQUEST_GATE = asyncio.Semaphore(config.LLM_MAX_CONCURRENCY)
     return _REQUEST_GATE
+
+
+class TokenPacer:
+    """Keep the process under a tokens-per-minute ceiling.
+
+    The request gate serialises calls; it does not slow them down. A serialised run still
+    pushes four specialist prompts of ~3,000 tokens through an 8,000-per-minute ceiling inside
+    one minute, and the provider answers 429 to the ones that do not fit. Retrying is the
+    wrong cure: the window is a *rate*, so the only thing that helps is not asking yet.
+
+    A sliding sixty-second window of what has been spent. Before a call, the estimated size is
+    reserved; if the reservation does not fit, the pacer sleeps until the oldest spend ages out
+    and looks again. Once the provider reports the real token count, the reservation is
+    corrected, so one bad estimate cannot poison the window.
+
+    Off unless `LLM_TPM_BUDGET` is set, because a paid tier should not pay this latency.
+    """
+
+    WINDOW = 60.0
+
+    def __init__(self, budget: int) -> None:
+        self.budget = budget
+        self._spent: list[list[float]] = []  # [[at, tokens], ...]
+        self._lock = asyncio.Lock()
+
+    def _used(self, now: float) -> int:
+        cutoff = now - self.WINDOW
+        self._spent = [entry for entry in self._spent if entry[0] > cutoff]
+        return int(sum(entry[1] for entry in self._spent))
+
+    async def reserve(self, estimate: int) -> list[float] | None:
+        """Wait until `estimate` tokens fit, then book them. Returns the booking."""
+        if self.budget <= 0:
+            return None
+        async with self._lock:
+            while True:
+                now = time.monotonic()
+                used = self._used(now)
+                # A single request larger than the whole budget can never fit. Let it through
+                # and let the provider refuse it, rather than sleeping forever.
+                if used + estimate <= self.budget or not self._spent:
+                    entry = [now, float(estimate)]
+                    self._spent.append(entry)
+                    return entry
+                wait = max(0.1, self._spent[0][0] + self.WINDOW - now)
+                logger.info(
+                    "pacing for the token budget",
+                    extra={
+                        "fields": {
+                            "wait_s": round(wait, 1),
+                            "used": used,
+                            "estimate": estimate,
+                            "budget": self.budget,
+                        }
+                    },
+                )
+                await asyncio.sleep(wait)
+
+    def settle(self, booking: list[float] | None, actual: int) -> None:
+        """Replace an estimate with what the call really cost."""
+        if booking is not None and actual > 0:
+            booking[1] = float(actual)
+
+
+_PACER: TokenPacer | None = None
+
+
+def token_pacer() -> TokenPacer:
+    global _PACER
+    if _PACER is None:
+        _PACER = TokenPacer(config.LLM_TPM_BUDGET)
+    return _PACER
+
+
+def estimate_tokens(messages: Any, *, reply: int = 1024) -> int:
+    """A deliberately rough size for a request, before it is sent.
+
+    Four characters to the token is the usual rule of thumb and is close enough: the pacer
+    corrects itself from the provider's own count as soon as the call returns, so the estimate
+    only has to be the right order of magnitude. It is biased high -- an underestimate causes
+    the 429 this exists to prevent, an overestimate costs a little latency.
+    """
+    try:
+        text = "".join(
+            str(getattr(message, "content", message) or "")
+            for message in (messages if isinstance(messages, list) else [messages])
+        )
+    except TypeError:
+        text = str(messages)
+    return len(text) // 4 + reply
 
 
 @dataclass
@@ -205,20 +366,78 @@ class Meter:
         agent: str,
         phase: str,
         model_name: str,
+        rebuild: Any = None,
     ) -> Any:
         """Invoke a chat model, with the budget checked, the 429s absorbed and the cost
         recorded. Returns whatever the runnable returns, so this wraps a structured-output
-        chain as happily as a raw model."""
+        chain as happily as a raw model.
+
+        `rebuild(name)` returns an equivalent runnable on another model. Given one, a model
+        that has spent its *daily* allowance is abandoned rather than retried: the chain in
+        `LLM_FALLBACK_MODELS` is walked until a model with budget is found. Without one the
+        behaviour is exactly as before, which is why every caller does not have to care.
+        """
         self.check()
         delay = 2.0
         last: Exception | None = None
+        pacer = token_pacer()
+        estimate = estimate_tokens(messages)
+
+        # A model already known to be spent is skipped before the first call, not after a
+        # 429: the point of remembering is to not pay for the lesson twice.
+        if rebuild is not None and is_spent(model_name):
+            moved = next_available(model_name)
+            if moved:
+                logger.warning(
+                    "starting on a fallback model",
+                    extra={
+                        "fields": {
+                            "run_id": self.run_id,
+                            "agent": agent,
+                            "from": model_name,
+                            "to": moved,
+                        }
+                    },
+                )
+                model, model_name = rebuild(moved), moved
+
         for attempt in range(config.LLM_MAX_RETRIES + 1):
             started = time.monotonic()
+            booking = await pacer.reserve(estimate)
             try:
                 async with request_gate():
                     result = await model.ainvoke(messages)
             except Exception as exc:  # noqa: BLE001 - classified immediately below
                 last = exc
+
+                # A per-day limit is not something to wait out. Mark the model spent for as
+                # long as the provider says, then move the rest of this call -- and every
+                # later call in the process -- onto the next model with budget.
+                if _is_daily_limit(exc):
+                    asked = _requested_wait(exc)
+                    mark_spent(
+                        model_name,
+                        asked if asked is not None else config.LLM_SPENT_COOLDOWN_SECONDS,
+                    )
+                    moved = next_available(model_name) if rebuild is not None else None
+                    if moved:
+                        logger.warning(
+                            "failing over to another model",
+                            extra={
+                                "fields": {
+                                    "run_id": self.run_id,
+                                    "agent": agent,
+                                    "from": model_name,
+                                    "to": moved,
+                                    "attempt": attempt + 1,
+                                }
+                            },
+                        )
+                        model, model_name = rebuild(moved), moved
+                        continue  # straight to the new model, with no backoff to serve
+                    # Nothing left to fall back to: fall through and let the retry loop
+                    # exhaust itself, so the escalation says the quota ran out.
+
                 if not _is_retryable(exc) or attempt == config.LLM_MAX_RETRIES:
                     break
                 # The provider's own number when it gave one, a doubling fallback when it
@@ -250,9 +469,11 @@ class Meter:
                 continue
 
             latency_ms = int((time.monotonic() - started) * 1000)
+            spent_before = self.spend.tokens_in + self.spend.tokens_out
             await self._record(
                 result, agent=agent, phase=phase, model_name=model_name, latency_ms=latency_ms
             )
+            pacer.settle(booking, self.spend.tokens_in + self.spend.tokens_out - spent_before)
             return result
 
         raise ModelUnavailable(
@@ -312,8 +533,23 @@ async def call_structured[T: BaseModel](
     exception, and the one retry below re-asks with the validation error quoted back. Asking
     twice is cheaper than losing a specialist's whole report to a stray comma.
     """
+
+    def compose(name: str) -> Any:
+        """The same chain on another model, for failover. Composed the same way as below, so
+        a fallback model is constrained by the identical schema."""
+        return build_chat_model(name).with_structured_output(
+            schema, method="json_schema", include_raw=True
+        )
+
     structured = model.with_structured_output(schema, method="json_schema", include_raw=True)
-    result = await meter.call(structured, messages, agent=agent, phase=phase, model_name=model_name)
+    result = await meter.call(
+        structured,
+        messages,
+        agent=agent,
+        phase=phase,
+        model_name=model_name,
+        rebuild=compose,
+    )
     parsed = result.get("parsed") if isinstance(result, dict) else result
     if isinstance(parsed, schema):
         return parsed
@@ -334,7 +570,12 @@ async def call_structured[T: BaseModel](
         ),
     ]
     result = await meter.call(
-        structured, repair, agent=agent, phase=f"{phase}:repair", model_name=model_name
+        structured,
+        repair,
+        agent=agent,
+        phase=f"{phase}:repair",
+        model_name=model_name,
+        rebuild=compose,
     )
     parsed = result.get("parsed") if isinstance(result, dict) else result
     if isinstance(parsed, schema):

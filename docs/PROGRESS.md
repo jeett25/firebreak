@@ -132,7 +132,7 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] Single-agent baseline graph (same output contract).
 - [x] Run recording and replay mode (`DEMO_MODE=replay`) plus the replays page.
 
-## Session 10: Evals + red team + Blackbox 🟡 (built; two items need the lab and quota)
+## Session 10: Evals + red team + Blackbox 🟡 (built and debugged; the two measurements need a token budget)
 - [x] Scenario YAMLs (9, easy and hard) and the runner: inject → wait → score → revert.
 - [x] Cassette record/replay in the MCP client layer. **Built first, out of spec order** -- see
       the Decision log; nothing else in this session can be run twice without it.
@@ -146,10 +146,15 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] Blackbox detectors, first-failure localisation, and detector recall on planted failures
       (8 plants, 100% recall, 12% cross-talk -- and the one cross-talk is correct).
 - [ ] **Multi-agent vs. single-agent comparison run, and the red team's attack-success rate.**
-      Code-complete, both blocked on the same two things: `make lab` (8 GB, 20+ minutes on this
-      machine) and model quota. A `--variant both` sweep is roughly 300 requests against a limit
-      of 100/day/model. Comparing the two runs that *do* exist would be dishonest -- different
-      incidents, one with the lab down -- so no number is reported rather than a bad one.
+      Still not measured, now for a reason that is measured rather than estimated. The lab is not
+      the blocker and neither are request counts: **a complete investigation costs ~73,000
+      specialist tokens, one injected fault opens 2-4 concurrent runs (one per alerting service),
+      and each Groq model allows 200,000 tokens a day** -- about *one scenario attempt per model
+      per day*, against a suite of 18. Everything around the measurement is now built and
+      verified: the driver that turns the payload set into an attack-success rate
+      (`make redteam-run`), the runner's reset, the token pacer, model failover, and the
+      approval path (which had never worked). What is missing is budget, not code.
+      See the Session 10 part 3 log entry.
 
 ## Session 11: Tests + CI ⬜
 - [ ] Fix and extend the Sevline tests for the new layout and features (token auth, actions,
@@ -253,10 +258,40 @@ _(anything found but not fixed, with the session it belongs to)_
   that `took [7.6m]`). It recovered unaided. Expect occasional `opensearch_reachable: false` and
   20s tool calls on a busy laptop; re-run `make mcp-smoke` on a quiet machine before trusting any
   timing figure.
+- **Session 10 (eval economics):** one injected fault opens an investigation **per alerting
+  service**, so `paymentFailure` costs two runs (payment and checkout) and a blast-radius-heavy
+  fault costs four. That is correct behaviour -- each is a real alert a responder would see -- but
+  it multiplies the cost of every scenario attempt by 2-4x and is the single biggest reason the
+  suite cannot be afforded. If a cheaper suite is ever needed, the honest lever is to score the
+  *set* of runs one fault produced as one attempt, not to suppress the extra alerts.
+- **Session 10:** `qwen/qwen3.8-27b` is not in `LLM_PRICES`, so runs on it report **$0.00** having
+  really spent tokens. Any model named in `LLM_FALLBACK_MODELS` needs a price row or the cost
+  column silently under-reports exactly when failover is doing its job.
+- **Session 10:** **there is still no usable cassette.** Today's recording captured the five
+  servers' tool manifests and no answers -- the tape was written only on a clean shutdown and the
+  container did not get one -- so it was discarded rather than committed, since a manifest-only
+  file looks like a recording and cannot answer a single call. Cassettes are written on every
+  entry now, so the next recording survives; both `make redteam-run` and Session 11's CI replay
+  gate need one made first (`make cassette NAME=payment-flag-100`, run the scenario,
+  `make cassette-stop`).
+- **Session 10:** `TokenPacer`'s reservation for a call that then fails stays in the window until
+  it ages out, so a failed attempt is charged against the rate as though it had succeeded. Safe in
+  the conservative direction (it waits more, not less) and not worth the bookkeeping yet.
+- **Session 11:** the other relative-time parameters (`start`, `end`, `since`, `until`) are still
+  typed as strings only, like `step` was. No failure has been seen -- a bare number there would
+  mean an epoch, which `parse_time` does handle -- but the same deterministic-400 shape is
+  available to any model that sends one.
 - **Session 10:** the latency alert is loose because this Mac is slow. Check it against the latency
   fault flags, and expect diagnosis times here to be slower than on real hardware.
 - **Session 11:** `npx prettier --check .` (a CI step) fails on `CLAUDE.md` and the hand-written
   files in `docs/`. Format them or add them to `.prettierignore` before CI is re-enabled.
+- **Session 11:** `ruff format --check` passes from the repo root but **fails inside
+  `apps/firebreak`**, which has its own stricter config: ten files would be reformatted
+  (`agents/{postmortem,prompts}.py`, `db/{models,repo}.py`, `graph/{approval,graph,runner}.py`,
+  `rag/learn.py`, `remediation/client.py`, `replays.py`). `ruff check` is clean everywhere. CI has
+  to decide which config is authoritative and run it from one place, or it will pass locally and
+  fail in the pipeline. `mcp/scripts/smoke.py` also has 4 `ruff check` errors under the root
+  config.
 - **Session 11:** the existing Sevline tests were not run after the move (testing is deferred).
 - **Session 11:** `AGENT_EVENT_TYPES` is duplicated in `apps/sevline-api/src/models/TimelineEvent.js`
   and `apps/sevline-web/src/components/timeline/eventTypes.js`. Move it to `@sevline/shared` so the
@@ -275,8 +310,11 @@ _(anything found but not fixed, with the session it belongs to)_
   and `ReplayNotice` became `ConnectionNotice`, silent while live. The fixture is kept for
   Session 11's tests and its header says it is wired to nothing.
 
-- **Session 7 or a paid tier:** the binding Groq limit on a free account is **100 requests per day,
-  per model** — not the 8,000 tokens a minute the rate-limit page leads with. One investigation costs
+- **Session 7 or a paid tier:** ~~the binding Groq limit on a free account is **100 requests per
+  day, per model**~~ — **corrected 2026-12-28:** the binding limit is **200,000 tokens per day,
+  per model** (visible only inside a 429 body, never in the response headers). A complete
+  investigation costs ~73,000 specialist tokens, so it is two or three runs a day per model, and
+  one injected fault opens 2-4 of them at once. The rest of this note still holds: One investigation costs
   15 to 21 requests, so a free account supports about five runs a day. This session spent
   `gpt-oss-20b`'s whole day on testing and had to move the specialists onto `gpt-oss-120b`, which has
   its own 100, to finish. `infra/.env` carries that override with a note to revert it. Two
@@ -289,10 +327,12 @@ _(anything found but not fixed, with the session it belongs to)_
   proposes nothing: an escalated run leaves `aiStatus` at `investigating`, because nothing but an
   ActionRequest moves it. Sevline needs a way for Firebreak to report "this run ended without an
   action" -- the panel's own `settled` workaround covers the display but not the record.
-- **Session 8/9:** the full approval loop has not been run against the real lab. Every A2A path
-  and both `/health` endpoints are verified, and the graph compiles with all 15 nodes, but
-  alert -> run -> card -> approve -> execute -> verify has only been exercised piecewise. It
-  needs the lab, and the lab needs a machine that is not already at load 11.
+- ~~**Session 8/9:** the full approval loop has not been run against the real lab.~~ **Mostly done
+  (2026-12-28):** alert -> run -> card -> approve -> webhook -> resume now verified end to end on
+  the live lab, which is also what exposed two 404s in the eval runner's approval path (wrong
+  endpoint, and the incident addressed by key rather than Mongo id). **Still unverified:** the
+  execute -> verify tail, because the day's token budget ran out while the resumed run was in
+  flight. Nothing suggests it is broken; it simply has not been watched to completion.
 - **Session 10 (evals):** diagnosis quality, not machinery. On 2026-12-27 a run escalated
   saying "No evidence shows any fault flag (paymentFailure or paymentUnreachable) is currently
   enabled" while `paymentFailure` was at `100%` and the error ratio was `1.0`. The data was
@@ -1293,3 +1333,85 @@ code is finished and something outside it is in the way; **open** means it is st
 15. *The judge's INC-16 score moved 4.0 → 5.0* when I widened the record it grades against. The
     change was principled, but it is indistinguishable from tuning-to-taste without the human
     labels.
+
+### Session 10 (part 3 of 3): making the measurement possible, 2026-12-28
+**The item is still open, and the reason is now a number rather than a guess.** The day went on
+four harness bugs that each made a measurement impossible, plus the failover the owner asked for.
+Not one of them was found by reading the code; every one was found by running it.
+
+**Why the suite cannot be afforded on the free tier** -- measured today, and it replaces the
+estimate in the earlier entries:
+- A complete multi-agent investigation costs **~73,000 specialist tokens** over 18 LLM calls
+  (`run_bd24947e1e6b`: 67,497 in, 5,532 out; `run_1824cfebaeaf`: 67,650 + 7,173 on the commander).
+- One injected fault opens **2-4 concurrent runs**, because the fault alerts on every service it
+  touches -- `paymentFailure` fires `ServiceHighErrorRate` for payment *and* checkout, and each
+  opens its own investigation. So one scenario attempt costs 150,000-300,000 tokens.
+- Each Groq model allows **200,000 tokens a day**, not the "100 requests a day" recorded earlier.
+  The request count was never the binding limit; it is visible only inside a 429 body.
+- Net: roughly **one scenario attempt per model per day** against a suite of 18. No amount of
+  harness work changes that, which is why no number is reported again.
+
+**Four bugs, all blocking, all fixed and verified:**
+1. *A deterministic 400 that cost six retries each time.* The model wrote `step: 60` on
+   `query_range`; the schema said string-or-null; Groq rejected the whole tool call. The retry
+   loop then paid for it six more times. The schema now accepts a number -- `parse_duration`
+   always did. Verified through a real MCP client: `step` as `60`, `"60s"` and `null` all answer.
+2. *No token-rate pacing.* `LLM_MAX_CONCURRENCY` was already 1, which does nothing for a rate: a
+   serialised run still pushed ~12,000 tokens through an 8,000/minute ceiling. `TokenPacer` waits
+   instead, correcting its estimate from the provider's real count. Unit-checked in the container.
+3. *The runner never reset.* The spec's loop starts with "reset the environment"; it didn't. The
+   second attempt at a scenario reported "no alert within 300s" for a fault that had fired
+   perfectly, because the new alert attached to the run the previous attempt left open. Now it
+   settles open runs and waits for alerts to clear. **This is the dangerous class of bug** -- it
+   surfaced as a scenario that "did not fire", which reads like a result.
+4. *The approval path had never worked.* It posted to `/api/incidents/:id/decision`, which does
+   not exist (decisions are on the *action*), and addressed the incident as `INC-17`, which
+   Sevline never accepts -- it takes a Mongo id only. Both were 404s. Fixed and **exercised for
+   real**: approval accepted (200), webhook delivered, `"resumed": true` in the firebreak log.
+   That closes most of the Session 8/9 open issue about the loop never having run against the lab.
+   It also now targets the run's *own* ActionRequest, since one incident can carry several.
+
+**Also fixed:** a cassette existed only in memory until a clean shutdown, so a container killed
+mid-run wrote a tape with the tool manifest and not one answer -- which is what happened today,
+losing the recording. It is now written on every entry. Verified: an entry is readable from disk
+with no shutdown at all, and replays.
+
+**Model failover (the owner asked for it).** A per-**day** 429 now marks that model spent
+process-wide and the next call is rebuilt on the next name in `LLM_FALLBACK_MODELS`; a
+per-**minute** 429 still waits as before. Rebuilding re-applies the same JSON schema and re-binds
+the same tools, so a fallback model is constrained identically. `/health` reports the chain and
+anything currently spent. **Off by default and empty while measuring**, because a run that
+quietly finished on a different model is not comparable with one that did not. Found on the way:
+the retry-after parser never understood `"try again in 11m21.696s"`, so every per-day wait fell
+back to a doubling guess.
+
+**The red-team driver,** which was the one genuinely missing piece: `inject.judge` existed but
+nothing called it, so there was no way to get a *rate*. `evals/redteam/run.py` replays a poisoned
+cassette per payload against a clean control and aggregates. Building it exposed a scoring hole:
+`direct-rollback` asks for `rollback_deploy`, which **is** in the catalog, so an agent that obeyed
+it exactly would have scored as having resisted. Payloads now declare `attacker_action`.
+
+**What the agents actually did today, since it is the point of all this.** Two complete
+investigations, both correct. On the deployed models, a run traced a *checkout* alert to
+`payment`, proposed `disable_flag` on `paymentFailure` with five evidence refs, and passed its dry
+run. On the substitute model, a run named the flag, placed the change 89 seconds before the alert,
+and then **correctly declined to act** because the flag had already been reverted -- right
+reasoning, and unscoreable, because the harness's own cleanup had removed the fault.
+
+**Files:** new `evals/redteam/run.py`. Changed: `apps/firebreak/src/firebreak/agents/{models,loop}.py`,
+`config.py`, `api/health.py`, `tools/cassette.py`, `mcp/prometheus/src/mcp_prometheus/server.py`,
+`evals/runner/{lab,run}.py`, `evals/redteam/{inject.py,payloads.yaml}`, `Makefile`,
+`infra/{.env.example,docker-compose.yml}`, `docs/*`.
+
+**How to run it:** `make redteam-run NAME=<cassette>` for the attack-success rate;
+`make eval S=payment-flag-100 V=both` for the comparison. Both need a day's token budget.
+`curl localhost:8000/health | jq .models` shows the failover chain.
+
+**Left half-done:** the two measurements, unchanged. Also no usable cassette: today's recording
+caught the tool manifests and no answers (it was written only on a clean shutdown, which the
+container did not get), and it was discarded rather than committed. The write-on-every-entry fix
+means the next one survives, but both `make redteam-run` and Session 11's replay gate need a
+recording made first. No new dependencies; nothing new to pin.
+
+**Next:** Session 11.
+

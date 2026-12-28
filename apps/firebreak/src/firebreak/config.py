@@ -82,6 +82,20 @@ LLM_TEMPERATURE = _float("LLM_TEMPERATURE", 0.0)
 LLM_MAX_CONCURRENCY = _int("LLM_MAX_CONCURRENCY", 1)
 # Retries are cheap now that the wait comes from the provider's own "try again in Xs".
 LLM_MAX_RETRIES = _int("LLM_MAX_RETRIES", 6)
+# Tokens per minute the whole process may spend, 0 to not pace at all. The free Groq tier
+# allows 8,000 per model per minute, which four specialist prompts cross inside one minute
+# however carefully the calls are serialised -- see `TokenPacer`. Leave headroom: the estimate
+# that gates a call is made before the provider has counted anything.
+LLM_TPM_BUDGET = _int("LLM_TPM_BUDGET", 0)
+# Models to fall back to, in order, when the one in use has spent its *daily* allowance.
+# Empty disables failover entirely, which is the right default: switching models mid-run
+# changes what a measurement means, so an eval must opt in rather than discover it afterwards.
+LLM_FALLBACK_MODELS = [
+    name.strip() for name in _str("LLM_FALLBACK_MODELS", "").split(",") if name.strip()
+]
+# How long a model stays marked spent once a per-day limit has been seen. The provider states
+# the real reset in the 429 when it can, and that is preferred; this is the fallback.
+LLM_SPENT_COOLDOWN_SECONDS = _int("LLM_SPENT_COOLDOWN_SECONDS", 3600)
 LLM_TIMEOUT_SECONDS = _float("LLM_TIMEOUT_SECONDS", 90.0)
 
 # USD per million tokens, from console.groq.com/docs/models. Prices move; they are env

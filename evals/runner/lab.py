@@ -11,10 +11,23 @@ import json
 import pathlib
 import subprocess
 import time
+import urllib.error
+import urllib.request
 from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 FLAGS = ROOT / "infra" / "otel-demo" / "run" / "flagd" / "demo.flagd.json"
+PROMETHEUS = "http://localhost:9090"
+
+# The run statuses Firebreak treats as open, mirrored from `db/models.py`. A run in any of
+# these holds its alert group, which is exactly the behaviour the reset has to undo.
+OPEN_RUN_STATUSES = (
+    "intake",
+    "investigating",
+    "awaiting_approval",
+    "executing",
+    "verifying",
+)
 
 
 def _compose() -> list[str]:
@@ -141,3 +154,74 @@ def wait_for(
             return answer
         time.sleep(interval)
     return None
+
+
+# --- resetting between attempts ----------------------------------------------------------
+#
+# The spec's loop starts with "reset the environment", and for a long time this runner did
+# not. The cost was invisible and expensive: a second attempt at the same scenario reported
+# "no alert within 300s" for a fault that had fired perfectly, because Firebreak had attached
+# the new alert to the run the *previous* attempt left open. `claim_run_for_group` is right to
+# do that -- a repeat alert during an open investigation is the same outage -- so the fix
+# belongs here, in the harness, and not in the rule.
+
+
+def open_runs() -> list[str]:
+    """Run ids Firebreak still considers open."""
+    statuses = ", ".join(f"'{s}'" for s in OPEN_RUN_STATUSES)
+    rows = psql(f"SELECT id FROM runs WHERE status IN ({statuses})")
+    return [row for row in rows.splitlines() if row]
+
+
+def settle_open_runs() -> list[str]:
+    """Close every open run so the next alert starts a new one.
+
+    Marked `failed` rather than `resolved`: these runs did not conclude anything, and a report
+    that counted them as resolutions would be a lie told by the harness. The runner owns the
+    lab outright, so settling every open run is safe here and nowhere else.
+    """
+    ids = open_runs()
+    if ids:
+        statuses = ", ".join(f"'{s}'" for s in OPEN_RUN_STATUSES)
+        psql(
+            "UPDATE runs SET status = 'failed', "
+            "error = COALESCE(error, 'Closed by the eval runner before a new attempt.') "
+            f"WHERE status IN ({statuses})"
+        )
+    return ids
+
+
+def firing(services: set[str] | None = None) -> list[str]:
+    """Alerts Prometheus currently has firing, optionally only for some services."""
+    try:
+        with urllib.request.urlopen(
+            f"{PROMETHEUS}/api/v1/alerts", timeout=15
+        ) as response:
+            alerts = json.loads(response.read())["data"]["alerts"]
+    except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
+        raise LabUnavailable(f"could not read Prometheus alerts: {exc}") from exc
+    out = []
+    for alert in alerts:
+        labels = alert.get("labels", {})
+        if alert.get("state") != "firing":
+            continue
+        if services and labels.get("service_name") not in services:
+            continue
+        out.append(f"{labels.get('alertname')}/{labels.get('service_name')}")
+    return out
+
+
+def wait_until_quiet(services: set[str], timeout: float) -> list[str]:
+    """Wait for the lab's alerts to clear. Returns whatever is still firing.
+
+    Needed because the error-ratio rule is a two-minute rate: reverting a flag does not clear
+    the alert for another two or three minutes, and an alert that never resolved is never
+    re-notified either (`repeat_interval` is an hour). Injecting into that silence looks
+    exactly like a fault that failed to fire.
+    """
+    deadline = time.monotonic() + timeout
+    still = firing(services)
+    while still and time.monotonic() < deadline:
+        time.sleep(10)
+        still = firing(services)
+    return still

@@ -111,8 +111,17 @@ def build_server(client: PrometheusClient) -> MCPServer:
         start: Annotated[str, Field("now-30m", description="Start of the window.")] = "now-30m",
         end: Annotated[str, Field("now", description="End of the window.")] = "now",
         step: Annotated[
-            str | None,
-            Field(None, description="Resolution, e.g. '60s'. Left empty, it is chosen for you."),
+            # A number as well as a string, because models write `step: 60` as often as
+            # `step: "60s"` and Groq rejects the *whole* tool call when the schema says
+            # string-or-null -- a deterministic 400 that the caller then retries six times
+            # for nothing. `parse_duration` has always accepted both; only the schema
+            # disagreed.
+            str | float | None,
+            Field(
+                None,
+                description="Resolution: '60s', or a bare number of seconds. "
+                "Left empty, it is chosen for you.",
+            ),
         ] = None,
         max_series: _MAX_SERIES = 10,
         max_points: Annotated[

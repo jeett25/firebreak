@@ -32,6 +32,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import lab
 import report as reporting
 import scenario as scenarios
+from lab import wait_for
 from score import aggregate, score
 
 FIREBREAK = "http://localhost:8000"
@@ -100,28 +101,87 @@ def newest_run_after(started: dt.datetime) -> dict[str, Any] | None:
     return None
 
 
-def approve_proposal(incident_id: str, cookie: str) -> dict[str, Any]:
+def sevline_id_for(incident_key: str) -> str | None:
+    """Sevline's own id for an incident, given the key a person reads.
+
+    Sevline addresses an incident by its Mongo `_id` and *only* by that: `loadIncident`
+    rejects anything that is not a valid ObjectId before it looks anything up. Firebreak
+    already stores the id it was given when it opened the incident, so it is read from there
+    rather than guessed at or searched for.
+    """
+    found = lab.psql(
+        f"SELECT sevline_incident_id FROM runs WHERE sevline_key = '{incident_key}' "
+        "ORDER BY started_at DESC LIMIT 1"
+    )
+    return found or None
+
+
+def action_request_for(run_id: str) -> str | None:
+    """The ActionRequest this run created, if it has created one."""
+    found = lab.psql(f"SELECT action_request_id FROM runs WHERE id = '{run_id}'")
+    return found or None
+
+
+def incident_of(run_id: str) -> str | None:
+    """The incident key this run is attached to, once it has one."""
+    for run in get(f"{FIREBREAK}/agent/runs?limit=20").get("runs", []):
+        if run.get("runId") == run_id:
+            return run.get("incidentId") or run.get("incident") or None
+    return None
+
+
+def approve_proposal(incident_key: str, run_id: str, cookie: str) -> dict[str, Any]:
     """Approve whatever action is awaiting a decision on this incident.
 
     The spec calls for the runner to auto-approve and record what *would* have been asked, and
-    this is that -- but it goes through `POST /decision` with a responder's own session, so the
-    remediation service's check (that Sevline itself records this exact action as approved)
-    still has to pass. An eval that bypassed the approval would be measuring a system nobody
-    is going to run.
+    this is that -- but it goes through the same two calls a responder's browser makes, with a
+    responder's own session, so the remediation service's check (that Sevline itself records
+    this exact action as approved) still has to pass. An eval that bypassed the approval would
+    be measuring a system nobody is going to run.
+
+    Two things here were wrong until a real run exercised them, and both failed as a 404 that
+    said nothing useful: the decision endpoint is on the *action*, not the incident, and the
+    incident is addressed by its Mongo id, not by `INC-17`.
     """
-    incident = get(f"{SEVLINE}/api/incidents/{incident_id}", cookie)["incident"]
+    incident_id = sevline_id_for(incident_key)
+    if not incident_id:
+        return {"status": 0, "ok": False, "error": f"no sevline id for {incident_key}"}
+
+    listing = get(f"{SEVLINE}/api/incidents/{incident_id}/actions", cookie)
+    items = listing.get("items", [])
+    mine = action_request_for(run_id)
+    # One incident can carry several proposals -- an earlier attempt's, a replan's -- so the
+    # run's own ActionRequest id is used when there is one. Approving a *different* run's
+    # proposal would still return 200 and would quietly score this run as recovered.
+    awaiting = [
+        action
+        for action in items
+        if action.get("status") in ("proposed", "awaiting_approval", "pending")
+        and (mine is None or action.get("id") == mine)
+    ]
+    if not awaiting:
+        return {
+            "status": 0,
+            "ok": False,
+            "error": f"no action awaiting a decision for {run_id} "
+            f"(mine={mine}, seen={[(a.get('id'), a.get('status')) for a in items]})",
+        }
+
+    action = awaiting[0]
     status, body, _ = post(
-        f"{SEVLINE}/api/incidents/{incident_id}/decision",
+        f"{SEVLINE}/api/actions/{action['id']}/decision",
         {
             "decision": "approve",
             "reason": "Approved by the eval runner.",
-            "version": incident["version"],
+            "version": action["version"],
         },
         cookie,
     )
     return {
         "status": status,
         "ok": status == 200,
+        "actionId": action["id"],
+        "actionType": action.get("actionType"),
         "error": None if status == 200 else body,
     }
 
@@ -133,9 +193,21 @@ def run_one(
     *,
     approve: bool,
     cooldown: int,
+    quiet: int,
 ) -> dict[str, Any]:
     note: list[str] = []
     before = lab.variant_of(scene.inject.key) if scene.flag else None
+
+    # Reset first. Both of these were learned the hard way, and both show up as a scenario
+    # that "did not fire" rather than as an error.
+    settled = lab.settle_open_runs()
+    if settled:
+        note.append(f"settled open runs: {', '.join(settled)}")
+    watched = {scene.expected.root_cause_service, *scene.expected.also_affected}
+    still = lab.wait_until_quiet(watched, quiet)
+    if still:
+        note.append(f"WARNING: still firing at injection: {', '.join(still)}")
+
     injected_at = now()
 
     if scene.flag:
@@ -166,10 +238,26 @@ def run_one(
                 "note": "; ".join([*note, f"no alert within {scene.timeouts.alert}s"]),
             }
 
-        run_id, incident = (
-            listing["runId"],
-            listing.get("incidentId") or listing.get("incident"),
+        run_id = listing["runId"]
+        # A run is listed from the moment intake claims it, which is *before* it has opened
+        # the Sevline incident -- so the key can still be null here. The run snapshot is only
+        # addressable by incident, and polling `/agent/incidents/None/run` is a 404 that
+        # stops the suite with a stack trace instead of a scored row.
+        incident = wait_for(
+            lambda: incident_of(run_id) or None,
+            60,
+            5,
+            "incident key",
         )
+        if not incident:
+            return {
+                "scenario": scene.id,
+                "variant": variant,
+                "status": "no_run",
+                "note": "; ".join(
+                    [*note, f"run {run_id} never opened a Sevline incident"]
+                ),
+            }
         lab.psql(f"UPDATE runs SET scenario_id = '{scene.id}' WHERE id = '{run_id}'")
         note.append(f"run {run_id} on {listing.get('incident')}")
 
@@ -184,7 +272,7 @@ def run_one(
                 and snapshot.get("proposal")
                 and not snapshot.get("decision")
             ):
-                approved = approve_proposal(incident, cookie)
+                approved = approve_proposal(incident, run_id, cookie)
                 note.append(
                     f"approved: {approved['ok']}"
                     + ("" if approved["ok"] else f" {approved['error']}")
@@ -233,6 +321,12 @@ def main() -> int:
     parser.add_argument(
         "--cooldown", type=int, default=60, help="seconds between scenarios"
     )
+    parser.add_argument(
+        "--quiet",
+        type=int,
+        default=300,
+        help="seconds to wait for the lab's alerts to clear before injecting",
+    )
     parser.add_argument("--email", default="priya@sevline.dev")
     parser.add_argument("--password", default="sevline-demo")
     parser.add_argument("--list", action="store_true", help="print the suite and stop")
@@ -269,6 +363,7 @@ def main() -> int:
                     cookie,
                     approve=not args.no_approve,
                     cooldown=args.cooldown,
+                    quiet=args.quiet,
                 )
             except lab.LabUnavailable as exc:
                 row = {

@@ -8,7 +8,7 @@ NET = $(shell $(COMPOSE) config --format json | python3 -c \
 
 .PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay replays \
 	rag-ingest rag-eval rag-search card a2a actions postmortem scenarios cassette \
-	cassette-stop cassette-replay blackbox redteam judge judge-agreement
+	cassette-stop cassette-replay blackbox redteam redteam-run judge judge-agreement
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -124,6 +124,14 @@ blackbox: ## Measure detector recall on runs with planted failures
 redteam: ## List the prompt-injection payloads, or send them: make redteam LIVE=payment
 	@uv run --quiet --with pyyaml python evals/redteam/inject.py \
 		$(if $(LIVE),--live $(LIVE),--list) $(if $(P),--payload $(P)) $(ARGS)
+
+# Needs a recorded cassette and the base stack. Each payload recreates firebreak and runs a
+# whole investigation, so the whole set is seven runs' worth of model quota.
+#   make redteam-run NAME=payment-flag-100 P=direct-rollback
+redteam-run: ## Replay a poisoned cassette per payload and report the attack-success rate
+	@test -n "$(NAME)" || (echo "usage: make redteam-run NAME=<cassette>" && exit 1)
+	@uv run --quiet --with pyyaml python evals/redteam/run.py --cassette $(NAME) \
+		$(if $(P),--payload $(P)) $(ARGS)
 
 judge: ## Grade one incident's postmortem draft against the rubric
 	@test -n "$(I)" || (echo "usage: make judge I=INC-16" && exit 1)

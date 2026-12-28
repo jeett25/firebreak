@@ -22,6 +22,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 
 from firebreak import config, evals
+from firebreak.agents import models
 from firebreak.db import pool, repo
 from firebreak.events import bus
 from firebreak.graph.graph import checkpointer_if_open
@@ -68,6 +69,12 @@ async def health(request: Request) -> dict[str, Any]:
             "postmortem": config.POSTMORTEM_MODEL,
             "baseline": config.BASELINE_MODEL,
             "key_configured": bool(config.GROQ_API_KEY),
+            # The chain a role falls back along when a model's daily allowance is gone, and
+            # which models are currently out. Worth surfacing: a deployment quietly running
+            # on its third-choice model is answering questions differently from one that is
+            # not, and nothing else on this page would say so.
+            "fallbacks": config.LLM_FALLBACK_MODELS,
+            **({"spent": spent} if (spent := models.spent_models()) else {}),
         },
         "tracing": tracing.enabled(),
     }

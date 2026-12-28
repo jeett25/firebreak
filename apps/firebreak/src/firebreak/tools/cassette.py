@@ -124,6 +124,13 @@ class Cassette:
             "artifact": artifact,
         }
         self.recorded += 1
+        # Written on every entry, not only at shutdown. A recording used to exist solely in
+        # memory until the process stopped cleanly, so a container that was killed -- or
+        # recreated by compose before the grace period elapsed -- wrote a tape holding the
+        # tool manifest and not one answer. That is indistinguishable from a tape that
+        # recorded nothing, and the run it took to make is not cheap to repeat. A few dozen
+        # writes of a small JSON file is a trade worth making for a recording that survives.
+        self.save()
 
     def remember_tools(self, server: str, tools: list[Any]) -> None:
         self.manifest[server] = [

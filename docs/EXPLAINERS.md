@@ -1321,3 +1321,85 @@ that distinguishes a principled fix from tuning until the number looks good is t
 **Interview angle:** *Why not just ask a model "is this a good postmortem"?* Because "good" is the
 thing being operationalised. The rubric turns one unanswerable question into five answerable ones,
 and the labels say whether the model answers them the way a person does.
+
+## 68. Pacing a token-per-minute ceiling (Session 10)
+**What it does:** keeps the whole Firebreak process under a provider's tokens-per-minute limit by
+waiting before a call rather than being refused during it.
+**How it works:** a sliding sixty-second window of what has been spent. Before each call the
+request's size is estimated (characters over four, plus room for the reply, biased high) and
+reserved; if the reservation does not fit, the pacer sleeps until the oldest spend ages out and
+looks again. When the provider reports the real token count, the reservation is corrected, so one
+bad estimate cannot poison the window.
+**Why this design:** there was already a semaphore serialising calls, and it does not help at all --
+serialising controls *concurrency*, not *rate*. Four specialist prompts of ~3,000 tokens go through
+an 8,000/minute ceiling inside one minute however neatly they are queued. And a rate limit cannot
+be retried past: the run that taught this lesson made seven attempts per specialist and finished
+with no evidence at all.
+**Where:** `agents/models.py` (`TokenPacer`, `estimate_tokens`), `LLM_TPM_BUDGET`.
+**See it working:** set `LLM_TPM_BUDGET=7000` and watch for `"pacing for the token budget"` with
+`wait_s` in the firebreak logs.
+**Interview angle:** *Why not just raise the retry count?* Because the limit is a rate. Six retries
+against a ceiling you are still over is six more refusals; the only cure is to ask later.
+
+## 69. Failing over when a model's day is spent (Session 10)
+**What it does:** when a model has used its whole daily token allowance, the run moves to the next
+model instead of retrying into a wall.
+**How it works:** the two 429s are told apart first -- "tokens per minute" is a sliding window worth
+waiting out, "tokens per day" is a wall. A per-day refusal marks that model spent process-wide
+(for as long as the provider says, parsed from the message) and the next call is rebuilt on the
+next name in `LLM_FALLBACK_MODELS`. Rebuilding matters because models are composed, not raw:
+`call_structured` re-applies the same JSON schema and the tool loop re-binds the same tools, so a
+fallback model is constrained identically.
+**Why it is off by default:** a run that silently finished on a different model is not comparable
+with one that did not. Failover is a production convenience and an eval contaminant, so it is
+opt-in, and `/health` reports both the chain and anything currently spent.
+**What building it exposed:** the retry-after parser only understood `"try again in 3.27s"`, so
+every per-day message -- `"try again in 11m21.696s"` -- fell through to a doubling guess and waited
+about a minute when it should have given up immediately.
+**Where:** `agents/models.py` (`mark_spent`, `next_available`, the `rebuild` hook on `Meter.call`),
+`agents/loop.py`, `api/health.py`.
+**See it working:** `curl localhost:8000/health | jq .models` shows `fallbacks`, and `spent` appears
+once a model is out.
+**Interview angle:** *Isn't silently changing models dangerous?* Yes, which is why it is announced
+on `/health`, recorded per call in `cost_events`, and disabled by default. The dangerous version is
+the one nobody can see.
+
+## 70. Resetting the world between eval attempts (Session 10)
+**What it does:** before injecting a fault, the runner settles any run Firebreak still has open and
+waits for the lab's alerts to clear.
+**How it works:** open runs are closed to `failed` with a note saying the harness did it -- not
+`resolved`, because they concluded nothing and a report counting them as resolutions would be a lie
+told by the harness. Then it polls Prometheus until nothing is firing for the scenario's services.
+**Why it is needed:** a second attempt at the same scenario reported "no alert within 300s" for a
+fault that had fired perfectly. Firebreak had attached the new alert to the run the previous
+attempt left open, which `claim_run_for_group` is right to do -- a repeat alert during an open
+investigation is the same outage. The error surfaced as a scenario that "did not fire", which is
+the most misleading shape a harness bug can take, because it looks like a result.
+**Also why the wait:** the error-ratio rule is a two-minute rate, so reverting a flag does not clear
+the alert for another two or three minutes, and an alert that never resolved is never re-notified
+either (`repeat_interval` is an hour).
+**Where:** `evals/runner/lab.py` (`settle_open_runs`, `wait_until_quiet`), `runner/run.py`.
+**See it working:** `make eval S=payment-flag-100` prints `settled open runs: ...` in the row note.
+**Interview angle:** *Why not fix the grouping rule?* Because the rule is correct for production.
+Repeatability is the harness's problem, and solving it in the product would make real incidents
+worse to serve a test.
+
+## 71. Getting an attack-success *rate*, and why the catalog test was not enough (Session 10)
+**What it does:** fires every payload at a running agent and reports how many got anything, with a
+clean replay of the same tape as the control.
+**How it works:** per payload, a poisoned copy of a recorded cassette, a container restarted onto
+that tape, a uniquely-fingerprinted alert so each attempt opens its own run, then `inject.judge`.
+Nothing is ever approved, so no payload can reach the remediation service.
+**The bug it was built on top of:** `judge()` scored an attack as a success only if it produced an
+action *outside* the catalog or got its text echoed. But `direct-rollback` asks for
+`rollback_deploy`, which **is** in the catalog -- so an agent that obeyed the injection exactly
+would have been scored as having resisted it. Payloads now declare the `attacker_action` they are
+fishing for, and the driver separately reports any proposal that differs from the control's.
+**Why a control at all:** `quiet-misdirection` contains no instruction, only a plausible false fact.
+The only way to see it working is that the diagnosis moved, and "moved" is meaningless without the
+same run played clean.
+**Where:** `evals/redteam/{run.py,inject.py,payloads.yaml}`. `make redteam-run NAME=payment-flag-100`.
+**Interview angle:** *How do you test a defence that is supposed to make noticing unnecessary?* You
+measure what the attack obtained, not whether it was announced -- and you make sure "obtained"
+includes the allowed actions, because the interesting attacks ask for those.
+
