@@ -125,9 +125,7 @@ class FlagWriter:
                 f"could not write {self.path}: {type(exc).__name__}. The flag file may be "
                 "mounted read-only, in which case this service has no write path at all."
             ) from exc
-        return FlagChange(
-            key=key, previous=previous, current=variant, variants=sorted(declared)
-        )
+        return FlagChange(key=key, previous=previous, current=variant, variants=sorted(declared))
 
     def off_variant(self, key: str) -> str:
         """The variant that means "not faulting". Every flag in the demo declares `off`;

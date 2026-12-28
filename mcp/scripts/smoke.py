@@ -203,7 +203,9 @@ PLANS: dict[str, tuple[str, list[tuple[str, dict[str, Any], str]]]] = {
                     "title": "mcp-sevline smoke check",
                     "severity": "SEV4",
                     "services": ["cart"],
-                    "description": "Opened by the mcp-sevline smoke check. Safe to resolve and close.",
+                    "description": (
+                        "Opened by the mcp-sevline smoke check. Safe to resolve and close."
+                    ),
                     "alert_fingerprint": "firebreak-mcp-sevline-smoke",
                 },
                 "the same fingerprint reuses the open incident instead of opening a second",
@@ -215,7 +217,9 @@ PLANS: dict[str, tuple[str, list[tuple[str, dict[str, Any], str]]]] = {
                     "finding_id": "smoke-evidence-1",
                     "kind": "evidence",
                     "title": "mcp-sevline smoke check reached Sevline",
-                    "body": "Posted by the smoke check to prove the write path and its idempotency.",
+                    "body": (
+                        "Posted by the smoke check to prove the write path and its idempotency."
+                    ),
                     "agent": "smoke",
                     "confidence": 0.5,
                     "data": {"check": "mcp-sevline"},
@@ -229,7 +233,10 @@ PLANS: dict[str, tuple[str, list[tuple[str, dict[str, Any], str]]]] = {
                     "idempotency_key": "mcp-sevline-smoke-noop",
                     "action_type": "noop",
                     "tier": 0,
-                    "rationale": "Tier 0 no-op proposed by the mcp-sevline smoke check. It changes nothing and needs no approval.",
+                    "rationale": (
+                        "Tier 0 no-op proposed by the mcp-sevline smoke check. It "
+                        "changes nothing and needs no approval."
+                    ),
                     "params": {"check": "mcp-sevline"},
                     "evidence_refs": ["smoke-evidence-1"],
                     "blast_radius": "none",
@@ -243,10 +250,16 @@ PLANS: dict[str, tuple[str, list[tuple[str, dict[str, Any], str]]]] = {
                 {
                     "incident": "INC-7",
                     "summary": "The mcp-sevline smoke check ran and wrote to Sevline.",
-                    "root_cause": "Nothing broke. This incident exists only to exercise the agent write path.",
+                    "root_cause": (
+                        "Nothing broke. This incident exists only to exercise the agent write path."
+                    ),
                     "impact": "None.",
                     "action_items": [
-                        {"title": "Close this incident when you are done testing", "owner": "", "done": False}
+                        {
+                            "title": "Close this incident when you are done testing",
+                            "owner": "",
+                            "done": False,
+                        }
                     ],
                 },
                 "an identical draft is not written again",

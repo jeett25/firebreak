@@ -126,8 +126,7 @@ def _timeline_block(timeline: list[dict[str, Any]]) -> str:
     """
     if not timeline:
         return (
-            '<untrusted-tool-output source="sevline-timeline">\n'
-            '(empty)\n</untrusted-tool-output>'
+            '<untrusted-tool-output source="sevline-timeline">\n(empty)\n</untrusted-tool-output>'
         )
     lines = []
     for event in timeline:
@@ -138,8 +137,7 @@ def _timeline_block(timeline: list[dict[str, Any]]) -> str:
         if detail.get("from") or detail.get("to"):
             extra = f" ({detail.get('from', '?')} -> {detail.get('to', '?')})"
         lines.append(
-            f"{event.get('createdAt', '')} [{event.get('type', '')}] {actor}{extra}: "
-            f"{body[:400]}"
+            f"{event.get('createdAt', '')} [{event.get('type', '')}] {actor}{extra}: {body[:400]}"
         )
     text = "\n".join(lines)
     if len(text) > TIMELINE_CHARS:

@@ -86,9 +86,7 @@ def build_state() -> dict[str, Any]:
     if not changelog.configured:
         degraded["changelog"] = "DATABASE_URL is not set; changes will not be attributed"
     if not containers.configured:
-        degraded["docker"] = (
-            f"no socket at {config.DOCKER_SOCKET}; restart_service is unavailable"
-        )
+        degraded["docker"] = f"no socket at {config.DOCKER_SOCKET}; restart_service is unavailable"
     if not flags.writable():
         degraded["flags"] = (
             f"{config.FLAGD_FILE} is not writable; flag actions are unavailable. The lab may "
@@ -200,9 +198,7 @@ def create_app() -> FastAPI:
         extra={
             "fields": {
                 "policy_version": state["policy"].version,
-                "enabled": sorted(
-                    n for n, e in state["policy"].actions.items() if e.enabled
-                ),
+                "enabled": sorted(n for n, e in state["policy"].actions.items() if e.enabled),
                 "degraded": sorted(state["degraded"]),
                 "card": f"{config.PUBLIC_URL}{AGENT_CARD_WELL_KNOWN_PATH}",
             }

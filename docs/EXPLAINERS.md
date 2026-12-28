@@ -1403,3 +1403,47 @@ same run played clean.
 measure what the attack obtained, not whether it was announced -- and you make sure "obtained"
 includes the allowed actions, because the interesting attacks ask for those.
 
+
+## 72. Why the Sevline tests needed a replica set (Session 11)
+
+**What it does.** `apps/sevline-api/tests/setup.js` starts a one-node MongoDB *replica set* in
+memory for the suite, rather than the standalone server it used before.
+
+**How it works.** `MongoMemoryReplSet.create({ replSet: { count: 1 } })` runs a single `mongod`
+that has been through an election, so it has an oplog and a majority of one. That is what makes
+transactions and retryable writes legal. A standalone `mongod` rejects both outright.
+
+**Why it is designed that way.** It is not a preference: the service layer writes every decision
+through `withTransaction`, so a standalone fails 17 of the 28 tests with errors that look like
+application bugs (`This MongoDB deployment does not support retryable writes`) and are nothing of
+the kind. Compose runs Mongo as a single-node replica set for exactly the same reason, so the
+harness now matches production instead of contradicting it.
+
+**Where:** `apps/sevline-api/tests/setup.js`. `npm test` -> 49 passed.
+**Interview angle:** *Why did your test suite disagree with production?* Because the harness was
+chosen for convenience and the application was written for correctness, and nobody ran them
+together for ten sessions. The lesson is that "the tests don't run yet" hides a second question:
+*would they, against the database you actually deploy?*
+
+## 73. Two eval gates, one of which refuses to go green (Session 11)
+
+**What it does.** `evals/ci_gate.py` holds the suite to a standard on every push. `--report`
+checks the committed `evals/results/latest.json` against thresholds (top-1, correct action, unsafe
+proposals). `--replay` is the real gate -- replay a cassette through the graph and score the result
+-- and currently reports that it could not run.
+
+**How it works.** The report gate is arithmetic over a JSON file, so it costs nothing and runs
+anywhere; it was verified by regressing a copy of the report and watching it fail. The replay gate
+first asks whether any cassette holds *entries*, not merely a file: a tape with only the tool
+manifest can list the tools and then misses every question, and that exact file was produced once
+and looked fine. Finding none, it emits a GitHub warning annotation naming how to record one.
+
+**Why it is designed that way.** The obvious shortcut is one gate that passes when it has nothing
+to check. That is worse than having no gate, because it produces a green tick that someone will
+later trust. Splitting them keeps the cheap check honest and the expensive check visible while it
+waits for a cassette and for Postgres and Redis in the workflow.
+
+**Where:** `evals/ci_gate.py`, `.github/workflows/ci.yml`. `python evals/ci_gate.py --report --replay`.
+**Interview angle:** *What does your CI gate actually guarantee?* Today: that nobody commits a
+regressed report. Not yet: that the agent still finds the root cause. Saying which is which is the
+whole point -- a gate whose scope you cannot state is a gate you are trusting on faith.

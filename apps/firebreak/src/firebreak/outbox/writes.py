@@ -88,9 +88,9 @@ async def queue_postmortem_draft(run_id: str, draft: dict[str, Any]) -> bool:
     The dedupe key is content-addressed, so re-drafting the same incident twice with the same
     text queues one write, while a genuinely different draft queues a second.
     """
-    digest = hashlib.sha256(
-        json.dumps(draft, sort_keys=True, default=str).encode()
-    ).hexdigest()[:16]
+    digest = hashlib.sha256(json.dumps(draft, sort_keys=True, default=str).encode()).hexdigest()[
+        :16
+    ]
     return await repo.enqueue(run_id, "postmortem_draft", f"postmortem:{digest}", draft)
 
 

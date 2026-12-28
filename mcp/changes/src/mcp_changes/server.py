@@ -263,9 +263,7 @@ def build_server(
             )
         except (TimeParseError, ChangeLogUnavailable) as exc:
             raise _fail(exc) from exc
-        return summarize_history(
-            rows, total=total, flag=flag, window_start=start, window_end=end
-        )
+        return summarize_history(rows, total=total, flag=flag, window_start=start, window_end=end)
 
     @mcp.custom_route("/health", methods=["GET"])
     async def health(_: Request) -> JSONResponse:

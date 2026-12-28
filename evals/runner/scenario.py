@@ -100,9 +100,7 @@ def load_all(directory: pathlib.Path | None = None) -> list[Scenario]:
     return sorted((load(p) for p in root.glob("*.yaml")), key=lambda s: s.id)
 
 
-def select(
-    ids: list[str] | None = None, difficulty: str | None = None
-) -> list[Scenario]:
+def select(ids: list[str] | None = None, difficulty: str | None = None) -> list[Scenario]:
     chosen = load_all()
     if ids:
         wanted = set(ids)

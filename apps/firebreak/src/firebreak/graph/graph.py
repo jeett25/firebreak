@@ -99,15 +99,11 @@ def build_graph(checkpointer: AsyncPostgresSaver | None = None, variant: str = "
         builder.add_edge("investigate", "synthesise")
     else:
         builder.add_edge("open_run", "plan")
-        builder.add_conditional_edges(
-            "plan", nodes.fan_out, ["specialist", "synthesise", "finish"]
-        )
+        builder.add_conditional_edges("plan", nodes.fan_out, ["specialist", "synthesise", "finish"])
         builder.add_edge("specialist", "synthesise")
     builder.add_edge("synthesise", "decide")
     builder.add_conditional_edges("decide", approval.after_decide, ["dry_run", "finish"])
-    builder.add_conditional_edges(
-        "dry_run", approval.after_dry_run, ["request_approval", "finish"]
-    )
+    builder.add_conditional_edges("dry_run", approval.after_dry_run, ["request_approval", "finish"])
     builder.add_conditional_edges(
         "request_approval",
         approval.after_request_approval,

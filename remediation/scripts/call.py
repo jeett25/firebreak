@@ -69,9 +69,7 @@ async def main(base_url: str, skill: str, action: dict[str, Any]) -> int:
             which = response.WhichOneof("payload")
             if which == "status_update":
                 status = response.status_update.status
-                parts = (
-                    get_data_parts(status.message.parts) if status.HasField("message") else []
-                )
+                parts = get_data_parts(status.message.parts) if status.HasField("message") else []
                 name = TaskState.Name(status.state).removeprefix("TASK_STATE_").lower()
                 for part in parts:
                     if isinstance(part, dict):

@@ -86,9 +86,9 @@ function Player({ replay }) {
         </h1>
         <p className="text-xs text-muted">
           Recorded <Time value={replay.recordedAt} /> · ran for{' '}
-          <span className="mono">{formatElapsed(replay.durationMs)}</span> · {replay.eventCount} events
-          · <span className="mono">${replay.usd.toFixed(4)}</span>. Long waits are shortened for
-          playback; the readout on the right shows the real time into the run.
+          <span className="mono">{formatElapsed(replay.durationMs)}</span> · {replay.eventCount}{' '}
+          events · <span className="mono">${replay.usd.toFixed(4)}</span>. Long waits are shortened
+          for playback; the readout on the right shows the real time into the run.
         </p>
       </header>
 

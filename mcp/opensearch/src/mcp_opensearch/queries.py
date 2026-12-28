@@ -109,11 +109,7 @@ def level_clause(level: str) -> dict[str, Any]:
 def time_clause(start_ms: int, end_ms: int) -> dict[str, Any]:
     """Epoch milliseconds, stated explicitly. An ISO string here is read with the index's own
     date format and an unexpected offset silently moves the window by hours."""
-    return {
-        "range": {
-            TIMESTAMP_FIELD: {"gte": start_ms, "lte": end_ms, "format": "epoch_millis"}
-        }
-    }
+    return {"range": {TIMESTAMP_FIELD: {"gte": start_ms, "lte": end_ms, "format": "epoch_millis"}}}
 
 
 def build_filters(
@@ -184,10 +180,16 @@ def services_body(filters: list[dict[str, Any]], *, size: int) -> dict[str, Any]
                 "aggs": {
                     "errors": {"filter": level_clause("error")},
                     "warnings": {"filter": level_clause("warn")},
-                    "unleveled": {"filter": {"bool": {"must_not": [
-                        {"exists": {"field": "severity.number"}},
-                        {"exists": {"field": "severity.text"}},
-                    ]}}},
+                    "unleveled": {
+                        "filter": {
+                            "bool": {
+                                "must_not": [
+                                    {"exists": {"field": "severity.number"}},
+                                    {"exists": {"field": "severity.text"}},
+                                ]
+                            }
+                        }
+                    },
                     "last_seen": {"max": {"field": TIMESTAMP_FIELD}},
                 },
             }

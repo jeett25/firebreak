@@ -119,17 +119,14 @@ class RemediationAnswer:
         rather than an exception, because "remediation answered something unexpected" is a
         thing a responder should see on the timeline, not a stack trace in a log.
         """
-        record = next(
-            (part for part in parts if isinstance(part, dict) and "checks" in part), None
-        )
+        record = next((part for part in parts if isinstance(part, dict) and "checks" in part), None)
         if record is None:
             record = next((part for part in reversed(parts) if isinstance(part, dict)), {})
         checks = record.get("checks") or []
         return cls(
             skill=str(record.get("skill") or skill),
             status=str(
-                record.get("status")
-                or ("failed" if task_state in _BAD_STATE_NAMES else "ok")
+                record.get("status") or ("failed" if task_state in _BAD_STATE_NAMES else "ok")
             ),
             action_status=str(record.get("actionStatus") or record.get("action_status") or ""),
             summary=str(record.get("summary") or ""),

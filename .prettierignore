@@ -11,3 +11,18 @@ infra/otel-demo/upstream
 __pycache__/
 **/__pycache__/
 *.pyc
+
+# Hand-written prose. These are wrapped by hand at about 95 characters for readability in a
+# terminal; Prettier rewraps them, which produces a large diff and no benefit.
+*.md
+
+# The knowledge corpus. Reformatting it is not cosmetic: `firebreak.rag` chunks these files,
+# so a rewrap changes what gets embedded and what a citation points at.
+knowledge/
+
+# Ground truth. A scenario file's only job is to state what the right answer is; rewriting it
+# to satisfy a formatter is a change to the measurement.
+evals/scenarios/
+
+# Test runner caches
+**/.pytest_cache

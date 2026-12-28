@@ -90,9 +90,7 @@ def set_flag(key: str, variant: str) -> str:
     if flag is None:
         raise LabUnavailable(f"unknown flag {key!r}")
     if variant not in flag["variants"]:
-        raise LabUnavailable(
-            f"{key} has variants {', '.join(flag['variants'])}, not {variant!r}"
-        )
+        raise LabUnavailable(f"{key} has variants {', '.join(flag['variants'])}, not {variant!r}")
     before = flag["defaultVariant"]
     flag["defaultVariant"] = variant
     # Written in place rather than replaced, because flagd holds a watch on the inode.
@@ -143,9 +141,7 @@ def forget_change(key: str, since: str) -> int:
     return int(deleted or 0)
 
 
-def wait_for(
-    predicate: Any, timeout: float, interval: float = 5.0, label: str = ""
-) -> Any:
+def wait_for(predicate: Any, timeout: float, interval: float = 5.0, label: str = "") -> Any:
     """Poll until `predicate` returns something truthy, or give up. Returns None on timeout."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -194,9 +190,7 @@ def settle_open_runs() -> list[str]:
 def firing(services: set[str] | None = None) -> list[str]:
     """Alerts Prometheus currently has firing, optionally only for some services."""
     try:
-        with urllib.request.urlopen(
-            f"{PROMETHEUS}/api/v1/alerts", timeout=15
-        ) as response:
+        with urllib.request.urlopen(f"{PROMETHEUS}/api/v1/alerts", timeout=15) as response:
             alerts = json.loads(response.read())["data"]["alerts"]
     except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
         raise LabUnavailable(f"could not read Prometheus alerts: {exc}") from exc

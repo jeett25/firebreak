@@ -104,9 +104,7 @@ class JaegerClient:
         return _resource_spans(body), size
 
     async def get_trace(self, trace_id: str) -> tuple[list[dict[str, Any]], int]:
-        body, size = await self._get(
-            "trace", path_args={"trace_id": trace_id}, empty_on_404=True
-        )
+        body, size = await self._get("trace", path_args={"trace_id": trace_id}, empty_on_404=True)
         return _resource_spans(body), size
 
     async def services(self) -> list[str]:

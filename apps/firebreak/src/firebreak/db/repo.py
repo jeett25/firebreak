@@ -192,8 +192,7 @@ async def run_for_action(action_request_id: str) -> dict[str, Any] | None:
     async with pool().connection() as conn:
         return await (
             await conn.execute(
-                "SELECT * FROM runs WHERE action_request_id = %s "
-                "ORDER BY started_at DESC LIMIT 1",
+                "SELECT * FROM runs WHERE action_request_id = %s ORDER BY started_at DESC LIMIT 1",
                 (action_request_id,),
             )
         ).fetchone()

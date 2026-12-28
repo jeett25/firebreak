@@ -1,0 +1,21 @@
+# Ruff for the files that do not belong to one of the Python projects: `evals/` and
+# `mcp/scripts/`. Each project under `apps/firebreak`, `remediation` and `mcp/*` carries its
+# own `pyproject.toml`, and ruff uses the nearest one -- so without this file those loose
+# directories were checked with ruff's defaults (88 columns) while everything else declared
+# 100. CI then passed from one directory and failed from another, which is the kind of thing
+# that is only ever discovered in a pipeline.
+line-length = 100
+
+# Ruff formats Python code blocks inside Markdown. `docs/PROJECT.md` contains an illustrative
+# sketch of the graph state whose aligned trailing comments exist to be read; reformatting it
+# would make the spec harder to follow in order to satisfy a formatter that will never run
+# that code.
+extend-exclude = ["docs"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[lint.isort]
+# There is a `mcp/` directory at the repo root, so ruff infers that `mcp` is a local package
+# and wants the import moved out of the third-party block. It is the MCP SDK from PyPI.
+known-third-party = ["mcp"]

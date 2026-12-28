@@ -1,12 +1,23 @@
 name: CI
 
-# Manual only while the project is being built.
-# Push and pull_request triggers come back in Session 11 (see docs/PROGRESS.md).
+# Back on push and pull_request as of Session 11. It was workflow_dispatch-only while the
+# project was being built, because testing was deferred and a red tick on every commit teaches
+# nobody anything.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
+# A new push supersedes the one before it on the same branch. CI here is minutes of a free
+# runner, not a resource worth queueing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  check:
+  node:
+    name: Node — lint, tests, build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -17,5 +28,58 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npx prettier --check .
+      # Starts an in-memory Mongo *replica set*, because the service layer writes through
+      # transactions. A standalone passes nothing (see tests/setup.js).
       - run: npm test
       - run: npm run build
+
+  python:
+    name: Python — lint and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # Ruff is run from each project directory, not once from the root. Every Python project
+      # here carries its own pyproject.toml and ruff uses the nearest one, so a single
+      # invocation would check some files against a config they do not declare -- which passed
+      # locally and failed in the pipeline until `ruff.toml` and this loop existed.
+      - name: Lint every project under its own config
+        run: |
+          set -euo pipefail
+          for dir in . apps/firebreak remediation mcp/prometheus mcp/jaeger mcp/opensearch mcp/changes mcp/sevline; do
+            echo "::group::ruff $dir"
+            (cd "$dir" && uvx ruff check . && uvx ruff format --check .)
+            echo "::endgroup::"
+          done
+
+      # `cd`, not `--project`: uv's --project does not change the working directory, so
+      # pytest would collect from the repo root with the wrong rootdir and pick up the other
+      # project's tests against the wrong config.
+      - name: Firebreak tests
+        run: uv run --frozen pytest
+        working-directory: apps/firebreak
+      - name: Remediation tests
+        run: uv run --frozen pytest
+        working-directory: remediation
+      - name: Eval harness tests
+        run: uv run --with pydantic --with pyyaml --with pytest pytest -c evals/pytest.ini evals/tests
+
+  evals:
+    name: Eval gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      # The report gate is arithmetic over the committed report and always runs. The replay
+      # gate needs a cassette with answers in it and the stores to run the graph against;
+      # until one is recorded it reports, in the job summary, that it did not run. It is
+      # deliberately not silently green -- see evals/ci_gate.py.
+      - run: python evals/ci_gate.py --report --replay

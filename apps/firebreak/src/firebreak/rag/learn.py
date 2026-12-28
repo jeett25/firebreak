@@ -184,6 +184,4 @@ class Learner:
         try:
             await index_incident(payload.get("incident", payload) or {})
         except Exception:  # noqa: BLE001 - indexing must never take the process down
-            log.exception(
-                "postmortem indexing failed", extra={"fields": {"incident": incident_id}}
-            )
+            log.exception("postmortem indexing failed", extra={"fields": {"incident": incident_id}})

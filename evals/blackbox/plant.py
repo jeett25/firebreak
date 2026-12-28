@@ -170,21 +170,15 @@ def measure(clean: dict[str, Any]) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--run", default="payment-flag-approved", help="a replay id to use"
-    )
+    parser.add_argument("--run", default="payment-flag-approved", help="a replay id to use")
     parser.add_argument("--base", default="http://localhost:8000")
     args = parser.parse_args()
 
-    with urllib.request.urlopen(
-        f"{args.base}/agent/replays/{args.run}", timeout=30
-    ) as response:
+    with urllib.request.urlopen(f"{args.base}/agent/replays/{args.run}", timeout=30) as response:
         clean = json.loads(response.read())["run"]
 
     result = measure(clean)
-    print(
-        f"clean run {args.run}: {result['baselineOnCleanRun'] or 'no detector fires'}\n"
-    )
+    print(f"clean run {args.run}: {result['baselineOnCleanRun'] or 'no detector fires'}\n")
     for row in result["rows"]:
         mark = "found" if row["recalled"] else "MISSED"
         extra = f"   also fired: {row['alsoFired']}" if row["alsoFired"] else ""

@@ -156,13 +156,28 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
       approval path (which had never worked). What is missing is budget, not code.
       See the Session 10 part 3 log entry.
 
-## Session 11: Tests + CI ⬜
-- [ ] Fix and extend the Sevline tests for the new layout and features (token auth, actions,
-      CAS on decisions, transactions, webhooks, SSE).
-- [ ] Python tests: intake grouping, HMAC, outbox, policy checks, action catalog, retrieval
-      functions, graph with fake models.
-- [ ] CI back on push/PR: lint, Node tests, Python tests, build, and the cassette eval gate
-      (fail if accuracy drops below a threshold).
+## Session 11: Tests + CI 🟡 (173 tests green and CI back on; two Python areas left)
+- [x] Fix and extend the Sevline tests for the new layout and features (token auth, actions,
+      CAS on decisions, transactions, webhooks, SSE). **49 tests.** The existing 28 had not been
+      run since the Session 0 move and 17 failed: the harness used a standalone
+      `MongoMemoryServer`, which supports neither transactions nor retryable writes, against a
+      service layer that writes through `withTransaction`. It now starts a one-node replica set,
+      matching compose.
+- [~] Python tests: intake grouping ✅, HMAC ✅, outbox (**Sevline's side ✅** -- the rows are
+      asserted to commit with the decision; **Firebreak's outbox worker ❌**), policy checks ✅,
+      action catalog ✅, retrieval functions ✅, graph with fake models (**partial** -- the
+      metered call, failover and the tool loop are driven by fake models; the graph's own nodes
+      are not). **124 tests** across `apps/firebreak`, `remediation` and `evals`.
+- [x] CI back on push/PR: lint, Node tests, Python tests, build, and the eval gate. Two blockers
+      had to be cleared first, both of which would have failed on the first run: `prettier
+      --check` failed on 33 hand-written files, and `ruff format --check` passed from the repo
+      root while failing inside `apps/firebreak`, because each Python project declares
+      `line-length = 100` and the root had no config at all.
+- [ ] **Firebreak's outbox worker, and the graph driven by fake models.** The graph is the
+      bigger of the two and is what the cassette replay gate would exercise end to end.
+- [ ] **The cassette replay gate cannot run**: no cassette holds any recorded answers, and
+      replaying one needs Postgres and Redis as service containers. `evals/ci_gate.py --replay`
+      reports that it did not run rather than going green, which is the point.
 
 ## Session 12: Deploy + polish ⬜
 - [ ] `docker-compose.prod.yml`, image builds to GHCR, deploy to EC2 over SSH from GitHub Actions.
@@ -220,7 +235,7 @@ _(anything found but not fixed, with the session it belongs to)_
   (Session 10) so the caps and the `direction` heuristic can be exercised without the lab.
 - ~~**Session 6:** `MCP_PROMETHEUS_URL` is set on the `firebreak` service in compose but nothing
   reads it yet.~~ Done: `tools/mcp.py` connects, and `/health` reports 22 tools across five servers.
-- **Session 11:** `get_trace` (mcp-jaeger) has no *successful* call in the smoke plan: it needs a
+- **Session 11 (still open):** `get_trace` (mcp-jaeger) has no *successful* call in the smoke plan: it needs a
   live trace id and `smoke.py` cannot feed one call's output into the next. (A real agent did call it
   successfully in the fault-3 run this session, so the path works; the gap is only in the harness.)
   Its success path is
@@ -283,16 +298,22 @@ _(anything found but not fixed, with the session it belongs to)_
   available to any model that sends one.
 - **Session 10:** the latency alert is loose because this Mac is slow. Check it against the latency
   fault flags, and expect diagnosis times here to be slower than on real hardware.
-- **Session 11:** `npx prettier --check .` (a CI step) fails on `CLAUDE.md` and the hand-written
-  files in `docs/`. Format them or add them to `.prettierignore` before CI is re-enabled.
-- **Session 11:** `ruff format --check` passes from the repo root but **fails inside
-  `apps/firebreak`**, which has its own stricter config: ten files would be reformatted
-  (`agents/{postmortem,prompts}.py`, `db/{models,repo}.py`, `graph/{approval,graph,runner}.py`,
-  `rag/learn.py`, `remediation/client.py`, `replays.py`). `ruff check` is clean everywhere. CI has
-  to decide which config is authoritative and run it from one place, or it will pass locally and
-  fail in the pipeline. `mcp/scripts/smoke.py` also has 4 `ruff check` errors under the root
-  config.
-- **Session 11:** the existing Sevline tests were not run after the move (testing is deferred).
+- ~~**Session 11:** `npx prettier --check .` (a CI step) fails on `CLAUDE.md` and the hand-written
+  files in `docs/`.~~ **Done (2026-12-28):** `*.md`, `knowledge/` and `evals/scenarios/` are
+  ignored, with the reason in `.prettierignore`. Not cosmetic for two of them: `firebreak.rag`
+  chunks the corpus, so a rewrap changes what gets embedded and what a citation points at, and a
+  scenario file's only job is to state ground truth.
+- ~~**Session 11:** `ruff format --check` passes from the repo root but fails inside
+  `apps/firebreak`.~~ **Done (2026-12-28):** each project's own config is authoritative and CI
+  runs ruff from each project directory in turn; 38 files were reformatted to the style their
+  own `pyproject.toml` already declared. A root `ruff.toml` now governs the loose directories
+  (`evals/`, `mcp/scripts/`) at the same 100 columns, and declares `mcp` third-party -- a
+  top-level `mcp/` folder had ruff treating the PyPI SDK as a local package. `docs/` is excluded
+  because ruff formats Python blocks inside Markdown and wanted to rewrite PROJECT.md's
+  illustrative state sketch, whose aligned comments exist to be read.
+- ~~**Session 11:** the existing Sevline tests were not run after the move.~~ **Done
+  (2026-12-28):** run, and 17 of 28 were failing on a standalone Mongo. Fixed by starting a
+  replica set in the harness.
 - **Session 11:** `AGENT_EVENT_TYPES` is duplicated in `apps/sevline-api/src/models/TimelineEvent.js`
   and `apps/sevline-web/src/components/timeline/eventTypes.js`. Move it to `@sevline/shared` so the
   two cannot drift.
@@ -1333,6 +1354,63 @@ code is finished and something outside it is in the way; **open** means it is st
 15. *The judge's INC-16 score moved 4.0 → 5.0* when I widened the record it grades against. The
     change was principled, but it is indistinguishable from tuning-to-taste without the human
     labels.
+
+### Session 11: the tests, and CI back on, 2026-12-28
+
+**What was done.** 173 tests, and CI returned to push/PR after being dispatch-only for the whole
+build. The Sevline suite was the surprise: the 28 existing tests had not run since the Session 0
+move and **17 of them failed**. Not flaky, not stale assertions -- the harness started a standalone
+`MongoMemoryServer`, which supports neither transactions nor retryable writes, against a service
+layer that writes every decision through `withTransaction`. Obtained the real error by calling the
+service directly (`MongoServerError: This MongoDB deployment does not support retryable writes`)
+rather than guessing from the test output, then switched the harness to a one-node replica set,
+which is what compose runs. All 28 passed, and 21 more were added for the features that had none:
+token auth, the action decision path and its CAS, and SSE.
+
+Then the Python side: 124 tests across three projects. Two of them paid for themselves immediately.
+The failover tests pinned the four bugs found yesterday, and in writing one I found that a daily
+limit with no fallback configured made the retry loop **sleep ~60 seconds six times** against a
+limit the provider had already said would not clear today -- six minutes of a run's deadline spent
+learning nothing. It now stops at the first daily 429 with nowhere to go, so the escalation says
+the quota ran out promptly, which is the useful answer. The test file went from 6m07s to 1.9s, and
+the speedup *is* the fix.
+
+**What CI needed cleared first.** Both blockers were recorded as open issues yesterday and both
+would have failed on the first run. `prettier --check` failed on 33 files, nearly all hand-written
+prose; `*.md`, `knowledge/` and `evals/scenarios/` are now ignored, and for two of those the reason
+is not cosmetic -- `firebreak.rag` chunks the corpus, so a rewrap changes what gets embedded, and a
+scenario file's only job is to state ground truth. Three real code files were formatted. The ruff
+split was the more interesting one: every Python project declares `line-length = 100` and the root
+declared nothing, so ruff used its 88-column defaults for `evals/` and `mcp/scripts/` and CI would
+have passed from one directory and failed from another. A root `ruff.toml` now covers the loose
+directories, and CI runs ruff from each project directory in turn.
+
+**The eval gate is two gates, and one of them refuses to pretend.** The session asked for a gate
+that fails when accuracy drops. The cheap half holds the committed report to a threshold and runs
+everywhere; it was verified by regressing a copy of `latest.json` and watching it fail, then
+restoring the file. The real half -- replay a cassette through the graph -- cannot run: no cassette
+holds any answers, and replaying one needs Postgres and Redis. It reports that it did not run
+instead of going green, because a green tick that means nothing is worse than no gate.
+
+**Files touched.** `apps/sevline-api/tests/{setup.js,helpers.js,actions.test.js,serviceTokens.test.js,stream.test.js}`,
+`apps/sevline-api/vitest.config.js`; `apps/firebreak/tests/` (intake, webhooks, catalog, models,
+cassette, retrieval) and its `pyproject.toml`; `remediation/tests/test_policy.py` and its
+`pyproject.toml`; `evals/{pytest.ini,ci_gate.py,tests/test_score.py}`; `ruff.toml`,
+`.prettierignore`, `.gitignore`, `.github/workflows/ci.yml`;
+`apps/firebreak/src/firebreak/agents/models.py` (the fail-fast fix); `infra/send_alert.py` (one
+lint, `groupKey` verified byte-identical afterwards -- grouping is what makes one outage one
+incident); and 38 files reformatted to the style their own config already declared.
+
+**How to run it.** `npm test` (49), `cd apps/firebreak && uv run pytest` (84),
+`cd remediation && uv run pytest` (16),
+`uv run --with pydantic --with pyyaml --with pytest pytest -c evals/pytest.ini evals/tests` (24),
+`python evals/ci_gate.py --report --replay`.
+
+**Left undone, deliberately.** Firebreak's own outbox worker has no tests (Sevline's outbox rows
+are covered), and the graph's nodes are not yet driven by fake models -- the metered call, failover
+and the tool loop are, but not the graph itself. That is the bigger of the two and it is what the
+replay gate would exercise end to end. I stopped at a clean point with every suite green rather
+than start it with little context left.
 
 ### Session 10 (part 3 of 3): making the measurement possible, 2026-12-28
 **The item is still open, and the reason is now a number rather than a guess.** The day went on

@@ -35,7 +35,9 @@ function listen(path, cookie, want, headers = {}) {
     const req = http.get(`${origin}${path}`, { headers: { Cookie: cookie, ...headers } }, (res) => {
       if (res.statusCode !== 200) {
         res.resume();
-        return reject(Object.assign(new Error(`status ${res.statusCode}`), { status: res.statusCode }));
+        return reject(
+          Object.assign(new Error(`status ${res.statusCode}`), { status: res.statusCode }),
+        );
       }
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
@@ -108,16 +110,16 @@ describe('the incident stream', { timeout: 20_000 }, () => {
     const cursor = String(seen._id);
 
     // Written while nobody is listening: this is the dropped-connection case.
-    await responder.post(`/api/incidents/${incident.id}/notes`).send({ body: 'second' }).expect(201);
+    await responder
+      .post(`/api/incidents/${incident.id}/notes`)
+      .send({ body: 'second' })
+      .expect(201);
     await responder.post(`/api/incidents/${incident.id}/notes`).send({ body: 'third' }).expect(201);
 
     // Reconnect from the last id the client saw. Everything newer is replayed before `ready`.
-    const { frames, close } = await listen(
-      `/api/incidents/${incident.id}/events`,
-      cookie,
-      3,
-      { 'Last-Event-ID': cursor },
-    );
+    const { frames, close } = await listen(`/api/incidents/${incident.id}/events`, cookie, 3, {
+      'Last-Event-ID': cursor,
+    });
     close();
     const text = JSON.stringify(frames);
     expect(text).toContain('second');

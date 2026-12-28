@@ -75,9 +75,7 @@ class OpenSearchClient:
         # when there is one; otherwise the client's own timeout applies. The argument is not called
         # `timeout` because ruff's ASYNC109 reserves that name for coroutines that implement their
         # own deadline -- this one only forwards httpx's.
-        override: dict[str, Any] = (
-            {} if timeout_override is None else {"timeout": timeout_override}
-        )
+        override: dict[str, Any] = {} if timeout_override is None else {"timeout": timeout_override}
         try:
             response = await self._http.request(method, path, json=body, params=params, **override)
         except httpx.TimeoutException as exc:

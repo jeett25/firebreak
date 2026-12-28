@@ -81,9 +81,7 @@ def summarize_instant(
             value = item["values"][-1][1]
         else:
             value = item.get("value", [None, "nan"])[1]
-        series.append(
-            InstantSeries(metric=name, labels=labels, value=round_sig(_to_float(value)))
-        )
+        series.append(InstantSeries(metric=name, labels=labels, value=round_sig(_to_float(value))))
 
     note = None
     if total == 0:

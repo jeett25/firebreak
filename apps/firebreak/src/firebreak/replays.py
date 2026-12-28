@@ -196,12 +196,12 @@ def _read_document(path: str) -> dict[str, Any]:
 async def _main() -> int:
     """`python -m firebreak.replays <command>`.
 
-        list                                 the catalogue, unpublished ones included
-        record <run_id> [slug] [title...]    freeze a finished run
-        hide <slug> / show <slug>            take one out of the demo list, or put it back
-        export <slug> > file.json            a portable document
-        import <file.json>                   store one from another machine
-        delete <slug>
+    list                                 the catalogue, unpublished ones included
+    record <run_id> [slug] [title...]    freeze a finished run
+    hide <slug> / show <slug>            take one out of the demo list, or put it back
+    export <slug> > file.json            a portable document
+    import <file.json>                   store one from another machine
+    delete <slug>
     """
     import json
     import sys

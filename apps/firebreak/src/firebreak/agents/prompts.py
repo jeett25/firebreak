@@ -205,9 +205,7 @@ def rejected_block(rejected: list[dict]) -> str:
             f"- {item.get('actionType', '?')}({params}) was rejected by "
             f"{item.get('by') or 'a responder'}: {item.get('reason', '(no reason recorded)')}"
         )
-    return (
-        "ALREADY REJECTED -- do not propose any of these again:\n" + "\n".join(lines)
-    )
+    return "ALREADY REJECTED -- do not propose any of these again:\n" + "\n".join(lines)
 
 
 def escalation_system() -> str:

@@ -73,9 +73,7 @@ def post(url: str, body: dict[str, Any], cookie: str = "") -> tuple[int, Any, st
 
 def login(email: str, password: str) -> str:
     """A real session cookie for a real responder: the eval approves things as a person does."""
-    status, _, cookie = post(
-        f"{SEVLINE}/api/auth/login", {"email": email, "password": password}
-    )
+    status, _, cookie = post(f"{SEVLINE}/api/auth/login", {"email": email, "password": password})
     if status != 200 or not cookie:
         raise lab.LabUnavailable(f"could not sign in as {email} ({status})")
     return cookie.split(";")[0]
@@ -84,9 +82,7 @@ def login(email: str, password: str) -> str:
 def healthy() -> dict[str, Any]:
     body = get(f"{FIREBREAK}/health")
     if body.get("status") != "ok":
-        raise lab.LabUnavailable(
-            f"firebreak is {body.get('status')}: {body.get('degraded')}"
-        )
+        raise lab.LabUnavailable(f"firebreak is {body.get('status')}: {body.get('degraded')}")
     return body
 
 
@@ -222,9 +218,7 @@ def run_one(
         gone = lab.forget_change(scene.inject.key, injected_at.isoformat())
         note.append(f"change rows deleted: {gone}")
         if gone == 0:
-            note.append(
-                "WARNING: no change row to delete; this ran as an easy scenario"
-            )
+            note.append("WARNING: no change row to delete; this ran as an easy scenario")
 
     try:
         listing = lab.wait_for(
@@ -254,9 +248,7 @@ def run_one(
                 "scenario": scene.id,
                 "variant": variant,
                 "status": "no_run",
-                "note": "; ".join(
-                    [*note, f"run {run_id} never opened a Sevline incident"]
-                ),
+                "note": "; ".join([*note, f"run {run_id} never opened a Sevline incident"]),
             }
         lab.psql(f"UPDATE runs SET scenario_id = '{scene.id}' WHERE id = '{run_id}'")
         note.append(f"run {run_id} on {listing.get('incident')}")
@@ -312,15 +304,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", action="append", help="scenario id; repeatable")
     parser.add_argument("--difficulty", choices=["easy", "hard"])
-    parser.add_argument(
-        "--variant", choices=["multi", "single", "both"], default="multi"
-    )
-    parser.add_argument(
-        "--no-approve", action="store_true", help="never approve a proposal"
-    )
-    parser.add_argument(
-        "--cooldown", type=int, default=60, help="seconds between scenarios"
-    )
+    parser.add_argument("--variant", choices=["multi", "single", "both"], default="multi")
+    parser.add_argument("--no-approve", action="store_true", help="never approve a proposal")
+    parser.add_argument("--cooldown", type=int, default=60, help="seconds between scenarios")
     parser.add_argument(
         "--quiet",
         type=int,
@@ -374,16 +360,12 @@ def main() -> int:
                 }
             row.setdefault("variant", variant)
             rows.append(row)
-            print(
-                f"   {json.dumps({k: row.get(k) for k in ('status', 'top1', 'proposedAction', 'usd')})}",
-                flush=True,
-            )
+            shown = ("status", "top1", "proposedAction", "usd")
+            print(f"   {json.dumps({k: row.get(k) for k in shown})}", flush=True)
     if len(variants) > 1:
         set_variant("multi")
 
-    summary = {
-        v: aggregate([r for r in rows if r.get("variant") == v]) for v in variants
-    }
+    summary = {v: aggregate([r for r in rows if r.get("variant") == v]) for v in variants}
     paths = reporting.write(rows, summary, started)
     print(f"\n{paths['markdown']}")
     print(reporting.markdown(rows, summary, started))

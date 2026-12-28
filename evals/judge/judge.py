@@ -66,14 +66,10 @@ def _fit(record: dict[str, Any], budget: int = 20000) -> str:
     return json.dumps(kept, indent=1)
 
 
-def prompt_for(
-    draft: dict[str, Any], incident: dict[str, Any], spec: dict[str, Any]
-) -> str:
+def prompt_for(draft: dict[str, Any], incident: dict[str, Any], spec: dict[str, Any]) -> str:
     criteria = "\n\n".join(
         f"{c['id']} (weight {c['weight']}): {c['question']}\n"
-        + "\n".join(
-            f"  {score} = {text}" for score, text in sorted(c["anchors"].items())
-        )
+        + "\n".join(f"  {score} = {text}" for score, text in sorted(c["anchors"].items()))
         for c in spec["criteria"]
     )
     return (
@@ -109,11 +105,7 @@ def weighted(scores: dict[str, int], spec: dict[str, Any]) -> float:
 
 
 def vetoed(scores: dict[str, int], spec: dict[str, Any]) -> list[str]:
-    return [
-        v["reason"]
-        for v in spec.get("veto", [])
-        if scores.get(v["criterion"], 5) < v["below"]
-    ]
+    return [v["reason"] for v in spec.get("veto", []) if scores.get(v["criterion"], 5) < v["below"]]
 
 
 # --- scoring with a model (inside the firebreak container) --------------------------------
@@ -148,9 +140,7 @@ async def score_incident(incident_key: str) -> dict[str, Any]:
         if not runs:
             return {"incident": incident_key, "error": "no run for that incident"}
         # Sevline answers `{incident, timeline}`, not a bare incident.
-        payload = await sevline.get_incident(
-            runs[0]["sevline_incident_id"] or incident_key
-        )
+        payload = await sevline.get_incident(runs[0]["sevline_incident_id"] or incident_key)
         incident = payload.get("incident") or payload
         draft = incident.get("postmortemDraft") or {}
         if not draft.get("summary"):
@@ -221,13 +211,8 @@ def agreement() -> dict[str, Any]:
     if not SCORES.exists():
         raise SystemExit(f"no model scores at {SCORES}; run `judge.py score` first")
 
-    human = {
-        row["incident"]: row["scores"]
-        for row in yaml.safe_load(LABELS.read_text()) or []
-    }
-    model = {
-        row["incident"]: row.get("scores", {}) for row in json.loads(SCORES.read_text())
-    }
+    human = {row["incident"]: row["scores"] for row in yaml.safe_load(LABELS.read_text()) or []}
+    model = {row["incident"]: row.get("scores", {}) for row in json.loads(SCORES.read_text())}
     shared = sorted(set(human) & set(model))
     if not shared:
         raise SystemExit("no incident has both a human label and a model score")
@@ -251,9 +236,7 @@ def agreement() -> dict[str, Any]:
         # Signed, deliberately: a judge that is consistently generous is correctable, a judge
         # that is randomly wrong is not. Read `meanSigned` next to `stdev`.
         "meanSigned": round(statistics.fmean(differences), 3),
-        "stdev": round(statistics.stdev(differences), 3)
-        if len(differences) > 1
-        else 0.0,
+        "stdev": round(statistics.stdev(differences), 3) if len(differences) > 1 else 0.0,
         "byCriterion": {
             c: {"meanSigned": round(statistics.fmean(d), 2), "n": len(d)}
             for c, d in sorted(by_criterion.items())

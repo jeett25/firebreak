@@ -240,9 +240,7 @@ def build_server(client: JaegerClient) -> MCPServer:
             )
         except (JaegerError, JaegerUnavailable) as exc:
             raise _fail(exc) from exc
-        return summarize_dependencies(
-            raw, start=end_at - lookback_seconds, end=end_at, limit=limit
-        )
+        return summarize_dependencies(raw, start=end_at - lookback_seconds, end=end_at, limit=limit)
 
     @mcp.tool(title="List services and their operations", annotations=_READ_ONLY)
     async def list_services(

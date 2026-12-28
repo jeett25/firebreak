@@ -200,9 +200,7 @@ def approval_check(
         return Check(
             name="approval",
             passed=False,
-            detail=(
-                f"the approved parameters are {recorded} and the request carries {wanted}."
-            ),
+            detail=(f"the approved parameters are {recorded} and the request carries {wanted}."),
         )
 
     who = action.get("decidedBy") or {}

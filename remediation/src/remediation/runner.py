@@ -290,8 +290,7 @@ class Remediator:
             )
         if entry.undo == "none":
             return (
-                "None needed: a restart is idempotent, and there is no previous state to "
-                "put back."
+                "None needed: a restart is idempotent, and there is no previous state to put back."
             )
         return f"Not implemented for this action ({entry.undo})."
 
@@ -652,8 +651,13 @@ class Remediator:
             action_status="undone",
             summary=f"{flag} put back to {change.current!r} from {change.previous!r}.",
             checks=checks,
-            detail={"effect": {"flag": flag, "previousValue": change.previous,
-                               "newValue": change.current}},
+            detail={
+                "effect": {
+                    "flag": flag,
+                    "previousValue": change.previous,
+                    "newValue": change.current,
+                }
+            },
         )
 
     # --- the effects themselves ------------------------------------------------------
@@ -751,7 +755,7 @@ _FLAG_SERVICE: dict[str, str] = {
 
 
 def _service_of_flag(flag: str) -> str:
-    """"productCatalogLockContention" -> "product-catalog". Empty when it cannot be told,
+    """ "productCatalogLockContention" -> "product-catalog". Empty when it cannot be told,
     which is reported as "this action cannot be verified" rather than guessed."""
     best = ""
     for prefix, service in _FLAG_SERVICE.items():

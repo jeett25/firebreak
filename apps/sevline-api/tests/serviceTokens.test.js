@@ -96,7 +96,12 @@ describe('what the agent may and may not do', () => {
     // Belt and braces with the route tests above: if someone adds `action:decide` to the
     // agent role, the routes would happily allow it and only this assertion would object.
     const agent = ROLE_CAPABILITIES.agent;
-    for (const capability of ['action:decide', 'incident:edit', 'incident:close', 'postmortem:accept']) {
+    for (const capability of [
+      'action:decide',
+      'incident:edit',
+      'incident:close',
+      'postmortem:accept',
+    ]) {
       expect(agent).not.toContain(capability);
     }
   });

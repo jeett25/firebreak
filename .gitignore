@@ -12,3 +12,7 @@ __pycache__/
 
 # Live flag state for the lab, changed at runtime
 infra/otel-demo/run/
+
+# pytest (Session 11)
+.pytest_cache/
+**/.pytest_cache/

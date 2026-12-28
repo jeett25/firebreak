@@ -275,9 +275,7 @@ async def request_approval(state: IncidentState, runtime: Runtime[RunContext]) -
     try:
         created = await runtime.context.sevline.create_action(incident_id, body)
     except (SevlineError, SevlineUnavailable) as exc:
-        await bus.publish(
-            run_id, "step", {"id": step_id, "agent": "commander", "status": "failed"}
-        )
+        await bus.publish(run_id, "step", {"id": step_id, "agent": "commander", "status": "failed"})
         return {
             "escalation": _escalate(
                 "Firebreak has a fix to propose but could not record it for approval.",

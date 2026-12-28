@@ -42,7 +42,7 @@ def payload(
     return {
         "version": "4",
         # Alertmanager's groupKey format. Firebreak groups a run on this value.
-        "groupKey": '{}:{alertname="%s", service_name="%s"}' % (alertname, service),
+        "groupKey": f'{{}}:{{alertname="{alertname}", service_name="{service}"}}',
         "status": "resolved" if resolved else "firing",
         "alerts": [alert],
         "commonLabels": alert["labels"],

@@ -301,9 +301,7 @@ class Runner:
         specialists used the smaller one would mean the comparison measured two differences at
         once, and only one of them is the architecture.
         """
-        commander_name = (
-            config.BASELINE_MODEL if variant == "single" else config.COMMANDER_MODEL
-        )
+        commander_name = config.BASELINE_MODEL if variant == "single" else config.COMMANDER_MODEL
         specialist_name = config.BASELINE_MODEL if variant == "single" else config.SPECIALIST_MODEL
         commander = build_chat_model(commander_name)
         specialist = (

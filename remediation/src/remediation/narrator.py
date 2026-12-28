@@ -129,7 +129,7 @@ class Narrator:
                     agent,
                     # Fenced and labelled as data, the same convention the LangGraph
                     # specialists use for tool output (PROJECT.md section 8.5).
-                    "<record untrusted=\"true\">\n"
+                    '<record untrusted="true">\n'
                     + json.dumps(record, default=str)[:6000]
                     + "\n</record>",
                     max_turns=config.NARRATOR_MAX_TURNS,

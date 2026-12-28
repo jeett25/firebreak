@@ -142,17 +142,13 @@ class RemediationExecutor(AgentExecutor):
             return
 
         await updater.start_work(
-            updater.new_agent_message(
-                [new_data_part({"skill": request.skill, "state": "started"})]
-            )
+            updater.new_agent_message([new_data_part({"skill": request.skill, "state": "started"})])
         )
 
         async def progress(message: str, data: dict[str, Any]) -> None:
             await updater.update_status(
                 TaskState.TASK_STATE_WORKING,
-                message=updater.new_agent_message(
-                    [new_data_part({"progress": message, **data})]
-                ),
+                message=updater.new_agent_message([new_data_part({"progress": message, **data})]),
             )
 
         result = await self._remediator.handle(request, progress)

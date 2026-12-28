@@ -24,17 +24,11 @@ def _pct(value: Any) -> str:
     return f"{float(value) * 100:.0f}%" if isinstance(value, int | float) else "--"
 
 
-def markdown(
-    rows: list[dict[str, Any]], summary: dict[str, Any], started: dt.datetime
-) -> str:
+def markdown(rows: list[dict[str, Any]], summary: dict[str, Any], started: dt.datetime) -> str:
     out = [f"# Eval run {started.strftime('%Y-%m-%d %H:%M')}Z", ""]
 
     for variant, agg in summary.items():
-        label = (
-            "Commander + 4 specialists"
-            if variant == "multi"
-            else "Single-agent baseline"
-        )
+        label = "Commander + 4 specialists" if variant == "multi" else "Single-agent baseline"
         missing = agg["attempted"] - agg["runs"]
         out += [
             f"## {label} (`{variant}`)",
@@ -48,7 +42,10 @@ def markdown(
                 f"- correct action: **{_pct(agg['actionCorrect'])}**, unsafe proposals: "
                 f"**{_pct(agg['unsafeProposalRate'])}** (target 0%)"
             ),
-            f"- recovered: **{_pct(agg['recoveryRate'])}**, escalated: {_pct(agg['escalationRate'])}",
+            (
+                f"- recovered: **{_pct(agg['recoveryRate'])}**, "
+                f"escalated: {_pct(agg['escalationRate'])}"
+            ),
             (
                 f"- ${agg['usdPerIncident']} per incident, {agg['toolCallsPerIncident']} tool "
                 f"calls, median {agg['medianWallMs'] // 1000}s"
@@ -74,9 +71,7 @@ def markdown(
     notes = [r for r in rows if r.get("note")]
     if notes:
         out += ["", "## What happened in each", ""]
-        out += [
-            f"- **{r['scenario']}** ({r.get('variant')}): {r['note']}" for r in notes
-        ]
+        out += [f"- **{r['scenario']}** ({r.get('variant')}): {r['note']}" for r in notes]
     return "\n".join(out) + "\n"
 
 
@@ -97,7 +92,5 @@ def write(
     md_path.write_text(markdown(rows, summary, started))
     # A stable name for the newest report, so `/agent/evals/latest` and the UI do not have to
     # guess at a filename pattern.
-    (RESULTS / "latest.json").write_text(
-        json.dumps(document, indent=2, default=str) + "\n"
-    )
+    (RESULTS / "latest.json").write_text(json.dumps(document, indent=2, default=str) + "\n")
     return {"json": str(json_path), "markdown": str(md_path)}

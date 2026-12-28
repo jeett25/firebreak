@@ -98,9 +98,7 @@ class Run(Base):
     # Which graph ran this: 'multi' (the Commander and its specialists) or 'single' (the
     # baseline). A column rather than a setting, because the eval runner interleaves the two
     # and every row has to say which architecture produced it.
-    variant: Mapped[str] = mapped_column(
-        String(16), nullable=False, server_default=text("'multi'")
-    )
+    variant: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'multi'"))
     # Set by the eval runner (Session 10) so a run can be attributed to a scenario.
     scenario_id: Mapped[str | None] = mapped_column(String(80))
     started_at: Mapped[datetime] = _now()
@@ -348,9 +346,7 @@ class Replay(Base):
     incident_key: Mapped[str] = mapped_column(String(32), nullable=False, server_default=text("''"))
     severity: Mapped[str] = mapped_column(String(8), nullable=False, server_default=text("'SEV3'"))
     status: Mapped[str] = mapped_column(String(32), nullable=False, server_default=text("''"))
-    variant: Mapped[str] = mapped_column(
-        String(16), nullable=False, server_default=text("'multi'")
-    )
+    variant: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'multi'"))
     headline: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     scenario_id: Mapped[str | None] = mapped_column(String(80))
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
@@ -362,9 +358,7 @@ class Replay(Base):
     bundle: Mapped[dict] = mapped_column(JSONB, nullable=False)
     # Whether the public demo lists it. Recording is cheap and some runs are only interesting
     # as a failure; this is how a curated list stays curated.
-    published: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default=text("true")
-    )
+    published: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     recorded_at: Mapped[datetime] = _now()
 
     __table_args__ = (Index("ix_replays_recorded_at", "recorded_at"),)

@@ -435,8 +435,12 @@ class Meter:
                         )
                         model, model_name = rebuild(moved), moved
                         continue  # straight to the new model, with no backoff to serve
-                    # Nothing left to fall back to: fall through and let the retry loop
-                    # exhaust itself, so the escalation says the quota ran out.
+                    # Nothing left to fall back to. Stop now rather than backing off into
+                    # a wall: the provider has said the allowance is gone for the day, and
+                    # six more waits of up to a minute each spend the run's deadline to
+                    # learn what it already said. The escalation then says the quota ran
+                    # out, promptly, which is the useful answer.
+                    break
 
                 if not _is_retryable(exc) or attempt == config.LLM_MAX_RETRIES:
                     break

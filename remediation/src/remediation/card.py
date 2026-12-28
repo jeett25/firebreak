@@ -83,7 +83,9 @@ SKILLS = [
             "reported as unverified, never as recovered."
         ),
         tags=["remediation", "verification", "read-only"],
-        examples=['{"skill":"verify_action","action":{"action_id":"68f...","action_type":"disable_flag","params":{"flag":"paymentFailure"}},"undo_on_failure":true}'],
+        examples=[
+            '{"skill":"verify_action","action":{"action_id":"68f...","action_type":"disable_flag","params":{"flag":"paymentFailure"}},"undo_on_failure":true}'
+        ],
         input_modes=INPUT_MODES,
         output_modes=OUTPUT_MODES,
     ),
