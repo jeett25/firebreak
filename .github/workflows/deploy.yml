@@ -1,0 +1,152 @@
+name: Deploy
+
+# Manual, and only from main. A demo host is not worth redeploying on every commit, and a
+# deploy that runs itself is a deploy that surprises you.
+#
+# Required repository secrets:
+#   DEPLOY_HOST      the server's address
+#   DEPLOY_USER      the ssh user
+#   DEPLOY_SSH_KEY   a private key whose public half is in that user's authorized_keys
+#   DEPLOY_ENV       the whole .env.prod, as one secret (secrets, hostname, origin)
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The commit to deploy (defaults to the current main)
+        required: false
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  images:
+    name: Build and push images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Three images, each tagged with the commit SHA. The SHA is what the deploy job pins, so a
+      # rollback is `TAG=<older sha> docker compose up -d` and nothing else.
+      - name: firebreak
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/firebreak
+          push: true
+          tags: ${{ env.REGISTRY }}/firebreak:${{ github.sha }},${{ env.REGISTRY }}/firebreak:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: sevline-api
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/sevline-api/Dockerfile
+          target: prod
+          push: true
+          tags: ${{ env.REGISTRY }}/sevline-api:${{ github.sha }},${{ env.REGISTRY }}/sevline-api:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: sevline-web
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/sevline-web/Dockerfile
+          target: prod
+          push: true
+          tags: ${{ env.REGISTRY }}/sevline-web:${{ github.sha }},${{ env.REGISTRY }}/sevline-web:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy over SSH
+    needs: images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      # The corpus, the eval reports and the replay documents. The images do not carry them:
+      # they are mounted read-only, so a runbook or a new replay ships without a rebuild.
+      - name: Assemble the deploy bundle
+        run: make deploy-bundle
+
+      - name: Authorise the host
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Copy the compose file and the bundle
+        run: |
+          ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+            'mkdir -p ~/firebreak'
+          rsync -az --delete -e "ssh -i ~/.ssh/id_deploy" \
+            infra/docker-compose.prod.yml infra/caddy infra/mongo infra/postgres infra/deploy \
+            "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:~/firebreak/"
+
+      - name: Write the environment
+        run: |
+          printf '%s\n' "${{ secrets.DEPLOY_ENV }}" | \
+            ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+              'cat > ~/firebreak/.env.prod && chmod 600 ~/firebreak/.env.prod'
+
+      # Pulls by SHA, starts, and waits for every healthcheck. `--wait` is what turns a silent
+      # bad deploy into a failed job: compose exits non-zero if anything is still unhealthy.
+      - name: Pull and start
+        run: |
+          ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" bash -s <<'REMOTE'
+            set -euo pipefail
+            cd ~/firebreak
+            echo "TAG=${{ github.sha }}" >> .env.prod
+            echo "REGISTRY=${{ env.REGISTRY }}" >> .env.prod
+            docker compose -f docker-compose.prod.yml --env-file .env.prod pull --quiet
+            docker compose -f docker-compose.prod.yml --env-file .env.prod up --detach --wait --remove-orphans
+          REMOTE
+
+      # The healthchecks say the containers are alive. This says the thing a visitor touches
+      # actually answers, which is not the same claim.
+      - name: Verify from the outside
+        run: |
+          host="${{ secrets.DEPLOY_HOST }}"
+          for path in / /api/health; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "http://$host$path" || echo 000)
+            echo "$path -> $code"
+            [ "$code" = 200 ] || { echo "::error::$path answered $code, expected 200"; exit 1; }
+          done
+          # /agent/* must refuse an unauthenticated caller. A 200 here would mean the
+          # forward_auth in the Caddyfile has stopped gating the agent surface.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "http://$host/agent/evals/latest" || echo 000)
+          echo "/agent/evals/latest -> $code"
+          case "$code" in
+            401 | 403) echo "agent surface is gated, as it must be" ;;
+            *) echo "::error::/agent/* answered $code; it must refuse an anonymous caller"; exit 1 ;;
+          esac
+
+      - name: Report
+        if: always()
+        run: |
+          echo "### Deploy ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit \`${{ github.sha }}\` to \`${{ secrets.DEPLOY_HOST }}\`." >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Roll back by re-running this workflow with an earlier commit in \`ref\`." >> "$GITHUB_STEP_SUMMARY"
