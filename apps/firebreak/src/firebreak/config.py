@@ -122,6 +122,15 @@ ALERT_CORRELATION = _bool("ALERT_CORRELATION", True)
 # How far back to look for the run to join. Beyond this an alert on a neighbour is treated as a
 # new outage, which is the safer reading: unrelated things do break in the same hour.
 ALERT_CORRELATION_WINDOW_SECONDS = _int("ALERT_CORRELATION_WINDOW_SECONDS", 900)
+# Which services may *open* an investigation. Empty (the default) means every service may, which
+# is the only sane behaviour for a deployment. It is set during a measured eval run, because the
+# lab emits background alerts with every fault flag off -- `recommendation`, `shipping` and
+# `checkout` all fired during a quiet period -- and each one costs a full investigation out of a
+# free tier's daily allowance. It gates *opening* a run only: an alert on any service still joins
+# a run that is already open, so correlation and the evidence it gathers are unaffected.
+INTAKE_SERVICE_ALLOWLIST = frozenset(
+    name.strip() for name in _str("INTAKE_SERVICE_ALLOWLIST", "").split(",") if name.strip()
+)
 LLM_TIMEOUT_SECONDS = _float("LLM_TIMEOUT_SECONDS", 90.0)
 
 # USD per million tokens, from console.groq.com/docs/models. Prices move; they are env

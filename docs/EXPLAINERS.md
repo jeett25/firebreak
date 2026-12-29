@@ -1500,3 +1500,60 @@ limit, was marked spent for the 63,050 seconds Google itself named, and the comm
 **Interview angle:** *Why not just retry?* Because the two failures need opposite treatment. A
 busy model (503) is fixed by waiting or by another model; an exhausted allowance is fixed by
 neither, and retrying it spends the run's deadline learning what the provider already said.
+
+## 76. Which alerts may open an investigation (Session 10)
+
+**What it does.** `INTAKE_SERVICE_ALLOWLIST` names the services allowed to *open* a run. Empty
+by default, which means every service, and that is the only sane setting for a deployment. The
+eval runner sets it per scenario to that scenario's own blast radius.
+
+**How it works.** One check in `ingest`, after correlation has run. If the list is set, and the
+alert is not joining a run that is already open, and none of its services is on the list, intake
+logs `alert ignored` and returns without claiming a run. Opening is gated; joining never is, so
+an alert on any service still attaches to a live investigation and contributes its evidence.
+
+**Why this design.** The lab raises alerts with every fault flag off -- `recommendation`,
+`shipping` and `checkout` all fire during a quiet period -- and each one used to open a full
+investigation: 18 LLM calls out of the same 500-a-day allowance a measured suite needs. One
+fired at 10:51 on the morning of the comparison and spent part of that day's budget before the
+suite began. Gating *opening* rather than ingesting is the distinction that matters: a filter on
+ingest would have thrown away the checkout alert that proves the payment outage spread.
+
+**Where.** `config.py`, `intake/consumer.py`, `api/health.py`, `evals/runner/run.py`.
+
+**See it working.** Start with `INTAKE_SERVICE_ALLOWLIST=payment`, post a `recommendation` alert
+to `/alerts/alertmanager`, and read the log: `alert ignored: no allow-listed service, and no run
+open to join`. `/health` reports the list whenever one is set.
+
+**Interview angle:** *Isn't an allow-list just hiding alerts?* In a deployment it would be, which
+is why it is empty there and `/health` reports it when it is not -- an allow-list left on looks
+exactly like an alert pipeline that has died. It exists so a measurement is not paid for out of
+the same budget by the noise it is trying to measure against.
+
+## 77. A harness that framed itself (Session 10)
+
+**What it does.** The eval runner now deletes the change-feed row written by its own *revert*,
+in every scenario. The injection row is a separate matter and is kept unless the scenario asks
+for it to go.
+
+**How it works.** The revert already happened in a `finally`; it now timestamps itself first,
+waits for the flag watcher to poll, and calls `forget_change(key, reverted_at)`, which deletes
+only rows for that flag at or after that instant.
+
+**Why this design.** Measured, not theorised: both arms of `product-catalog-lock-contention`
+read the previous scenario's revert of `productCatalogFailure` -- three minutes old, sitting in
+the change feed where a real deploy would be -- concluded that turning that flag off had caused
+the incident, and proposed `enable_flag` to put it back. The agents reasoned correctly from the
+evidence they had; the evidence was the harness tidying up. Re-run after the fix, neither arm
+proposed it, and the suite's unsafe-proposal rate fell from 33%/50% to 0%/0%.
+
+**Where.** `evals/runner/run.py` (`run_one`'s `finally`), `evals/runner/lab.py`
+(`forget_change`).
+
+**See it working.** `psql`: `SELECT target, previous_value, new_value, occurred_at FROM
+change_log ORDER BY occurred_at` after a suite -- the reverts are gone and the injections remain.
+
+**Interview angle:** *Isn't deleting from the change log cheating?* The opposite: leaving it in
+was the cheat. A scenario is a claim about one fault in one world, and the cleanup of the
+previous experiment is not an event in that world. The first pass reported two unsafe proposals
+that belonged to the harness, and reporting those as the agents' would have been the real error.

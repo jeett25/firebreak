@@ -279,21 +279,49 @@ def run_one(
         return row
     finally:
         if scene.flag and before is not None:
+            reverted_at = now()
             lab.set_flag(scene.inject.key, before)
+            # Forget the *revert*, always, in every scenario. The cleanup is the harness
+            # tidying up after itself, not an event in the world the next scenario inhabits,
+            # and leaving it in the change feed poisons that scenario: measured on 2026-12-29,
+            # both arms of product-catalog-lock-contention blamed the previous scenario's
+            # revert of `productCatalogFailure` and proposed `enable_flag` to put it back. The
+            # injection row is a different matter and is kept unless the scenario says
+            # otherwise -- that row is the evidence a `hard` scenario is defined by removing.
+            time.sleep(15)
+            forgotten = lab.forget_change(scene.inject.key, reverted_at.isoformat())
+            if forgotten:
+                note.append(f"revert rows deleted: {forgotten}")
         time.sleep(cooldown)
 
 
-def set_variant(variant: str) -> None:
+def set_variant(
+    variant: str, allowlist: set[str] | None = None, *, fallbacks: bool = False
+) -> None:
     """Recreate firebreak with the architecture this phase measures.
 
     `GRAPH_VARIANT` is read at intake, so it is a property of the process rather than of the
     request. Switching it means recreating the container -- about forty seconds -- which is
     why the runner does all of one architecture's scenarios before the other's rather than
     interleaving them.
+
+    `allowlist` is passed through as `INTAKE_SERVICE_ALLOWLIST`, and is the reason a measured
+    suite can be afforded at all: the lab raises background alerts on services no scenario
+    touches, and each one would otherwise open a full investigation out of the same daily
+    allowance the suite needs. It gates opening a run, never joining one.
     """
+    env = {**__import__("os").environ, "GRAPH_VARIANT": variant}
+    if allowlist:
+        env["INTAKE_SERVICE_ALLOWLIST"] = ",".join(sorted(allowlist))
+    if not fallbacks:
+        # Comparability over completion. Failover is a production virtue and a measurement
+        # hazard: a run that quietly finished on a different model is not comparable with one
+        # that did not, and the two arms would differ by model rather than by architecture. With
+        # the chain empty, running out of budget fails the run loudly instead.
+        env["LLM_FALLBACK_MODELS"] = ""
     subprocess.run(
         [*lab.COMPOSE, "up", "--detach", "--wait", "firebreak"],
-        env={**__import__("os").environ, "GRAPH_VARIANT": variant},
+        env=env,
         check=True,
         capture_output=True,
         timeout=300,
@@ -316,6 +344,16 @@ def main() -> int:
     parser.add_argument("--email", default="priya@sevline.dev")
     parser.add_argument("--password", default="sevline-demo")
     parser.add_argument("--list", action="store_true", help="print the suite and stop")
+    parser.add_argument(
+        "--fallbacks",
+        action="store_true",
+        help="leave LLM_FALLBACK_MODELS in place; a run may finish on another model",
+    )
+    parser.add_argument(
+        "--no-allowlist",
+        action="store_true",
+        help="investigate every alert, including the lab's background noise (costs budget)",
+    )
     args = parser.parse_args()
 
     chosen = scenarios.select(args.scenario, args.difficulty)
@@ -337,11 +375,29 @@ def main() -> int:
     rows: list[dict[str, Any]] = []
     started = now()
     for variant in variants:
-        if len(variants) > 1 or variant != "multi":
-            set_variant(variant)
-            healthy()
         for scene in chosen:
             print(f"→ {scene.id} [{variant}]", flush=True)
+            # Recreated per scenario, not per variant, so the allow-list is this scenario's own
+            # blast radius rather than the union of the suite's: a `recommendation` alert is
+            # legitimate while product-catalog is broken and is pure noise while payment is.
+            # The recreate costs about forty seconds and is worth it twice over, because it
+            # also clears any model wrongly left marked spent by an earlier 429's retry_delay.
+            allowed = (
+                None
+                if args.no_allowlist
+                else {
+                    service
+                    for service in (
+                        scene.expected.root_cause_service,
+                        *scene.expected.also_affected,
+                    )
+                    if service
+                }
+            )
+            set_variant(variant, allowed, fallbacks=args.fallbacks)
+            health = healthy()
+            if allowed:
+                print(f"   may open a run: {', '.join(sorted(allowed))}", flush=True)
             try:
                 row = run_one(
                     scene,
@@ -359,6 +415,14 @@ def main() -> int:
                     "note": str(exc),
                 }
             row.setdefault("variant", variant)
+            row.setdefault("models", (health.get("models") or {}).get("commander"))
+            spent = (healthy().get("models") or {}).get("spent") or {}
+            if spent:
+                # A model marked spent *during* a scenario means that scenario may have been
+                # scored on a degraded or abandoned run. It belongs next to the row, not in a log.
+                row["note"] = "; ".join(
+                    filter(None, [row.get("note"), f"spent during this run: {sorted(spent)}"])
+                )
             rows.append(row)
             shown = ("status", "top1", "proposedAction", "usd")
             print(f"   {json.dumps({k: row.get(k) for k in shown})}", flush=True)
@@ -366,8 +430,9 @@ def main() -> int:
             # to learn why was to run it again.
             if row.get("note"):
                 print(f"   note: {row['note']}", flush=True)
-    if len(variants) > 1:
-        set_variant("multi")
+    # Leave the deployment as it was found: multi, every service able to open a run, and the
+    # failover chain back in place.
+    set_variant("multi", None, fallbacks=True)
 
     summary = {v: aggregate([r for r in rows if r.get("variant") == v]) for v in variants}
     paths = reporting.write(rows, summary, started)

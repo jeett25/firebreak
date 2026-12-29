@@ -99,6 +99,10 @@ async def health(request: Request) -> dict[str, Any]:
         body["runs_in_flight"] = svc.runner.in_flight if svc.runner else []
         body["runs_waiting"] = svc.runner.waiting if svc.runner else []
         body["intake"] = svc.intake is not None
+        # Visible because an allow-list that is set and forgotten looks exactly like an alert
+        # pipeline that has stopped working.
+        if config.INTAKE_SERVICE_ALLOWLIST:
+            body["intake_service_allowlist"] = sorted(config.INTAKE_SERVICE_ALLOWLIST)
         body["outbox_worker"] = svc.outbox is not None
         body["approval_sweeper"] = svc.sweeper is not None
         # Resolves the agent card, so this reports what the remediation service *says* it can

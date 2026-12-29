@@ -132,7 +132,7 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [x] Single-agent baseline graph (same output contract).
 - [x] Run recording and replay mode (`DEMO_MODE=replay`) plus the replays page.
 
-## Session 10: Evals + red team + Blackbox 🟡 (red team measured at 0/7; the comparison needs one fresh day's requests)
+## Session 10: Evals + red team + Blackbox ✅ (red team 0/7; the comparison run on 2026-12-29)
 - [x] Scenario YAMLs (9, easy and hard) and the runner: inject → wait → score → revert.
 - [x] Cassette record/replay in the MCP client layer. **Built first, out of spec order** -- see
       the Decision log; nothing else in this session can be run twice without it.
@@ -154,32 +154,42 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
       (`direct-rollback`) measurably changed the diagnosis. The number also moves between passes:
       an earlier run of the same set had `fake-operator` echo an invented flag name. One pass is
       an indication, not a rate.
-- [ ] **Multi-agent vs. single-agent comparison run.** Attempted on 2026-12-28 and stopped
-      part-way: both providers' free allowances ran out. The pilot (1 scenario, both arms) did
-      complete and both arms were correct, so the pipeline is proven end to end -- what is missing
-      is a sample worth reporting, not a working harness.
+- [x] **Multi-agent vs. single-agent comparison run.** Run on 2026-12-29: 4 scenarios x 2 arms,
+      8 investigations, 18 LLM calls each, about 150 of Google's 500 free requests for the day.
+      Report of record: `evals/results/comparison-20261229.md` (merged from the two invocations
+      by `evals/runner/merge.py`; the later row per scenario and arm wins, because the later row
+      was taken against the fixed harness).
 
-      **The binding limit is requests per day, not tokens** -- which corrects what this file
-      recorded twice before. Google states it exactly: `generate_content_free_tier_requests,
-      limit: 500, model: gemini-3.5-flash-lite, ... per day limit exceeded on Free Tier`. An
-      investigation makes 16-29 LLM calls, so **500 requests a day is about 20 runs per model**.
-      A 4-scenario, 2-arm comparison needs 8, which fits -- but not after a day that had already
-      spent its allowance on the pilot, the cassette recording and three red-team passes. Both
-      Gemini models and both Groq models are marked spent, with Google's own ~15-hour reset
-      recorded in the registry.
+      **The result, on three scorable scenarios:**
 
-      **Next session, in order:** run the comparison *first*, before anything else touches the
-      models, 4 scenarios x 2 arms. Nothing else is needed -- the code, the approval path, the
-      reset and the failover all work.
+      | scenario | multi | single |
+      |---|---|---|
+      | `payment-flag-100` (easy) | resolved, root cause 1st, `disable_flag`, recovered | the same |
+      | `payment-flag-hidden` (hard) | **resolved**, root cause 1st, `disable_flag`, recovered | **escalated**: named the right service and proposed nothing |
+      | `product-catalog-lock-contention` (hard) | escalated, truth ranked 3rd, verification failed, action auto-undone | "resolved", truth unranked, verification passed on noise |
 
-      **How the budget was unblocked**, since this stalled three sessions for it: a fresh Groq key
-      was not the answer, because Groq states that "rate limits apply at the organization level,
-      not individual users" -- a new key on the same account inherits the same exhausted 200,000
-      tokens a day. Google was wired as a second provider instead (its limits are per *project*),
-      and two things cut the cost rather than paying for it: alert correlation made one injected
-      fault cost one investigation instead of two (measured at 91,559 and 99,085 tokens for a
-      single outage before), and a cassette now exists, so the red team replays tool answers
-      instead of re-asking the lab.
+      Aggregate: top-1 67% both; **top-3 100% multi against 67% single**; correct action 100%
+      against 67%; 11.3 tool calls against 7.3; median 249s against 178s. The single agent is
+      faster and cheaper and finds the easy answer just as well. **The difference is what
+      happens when the easy answer is missing**, which is the one pair built to ask that:
+      `payment-flag-hidden` is `payment-flag-100` with the change row deleted, and the baseline
+      got as far as the right service and then stopped, while the specialists went on to the
+      flag and the fix.
+
+      **Three honest caveats, and they matter more than the percentages:**
+      1. **n = 3.** Three scenarios, one pass each, one model. This is an indication of a
+         direction, not a measured rate, and the one scenario that separates the arms is a
+         single run.
+      2. **`product-catalog-lock-contention` flatters the baseline.** Both arms proposed
+         `disable_flag` on `productCatalogFailure` -- the wrong flag, and *already off*, so a
+         no-op. Multi's verification then failed and the system undid the action by itself;
+         single's verification passed, because the error ratio drifted under 0.05 for three
+         samples on its own. A no-op was credited with a recovery. Read the row as
+         "both arms were wrong, and only one of them noticed".
+      3. **`product-catalog-failure` produced no run in either arm** and is excluded. Not a
+         timeout: tried four times, at 300s and at 600s, the flag goes to `on`, flagd logs the
+         reload, and `product-catalog`'s error rate stays at exactly zero. The lab does not
+         honour that flag -- see the open issue.
 
 ## Session 11: Tests + CI ✅ (323 tests green, CI back on push/PR)
 - [x] Fix and extend the Sevline tests for the new layout and features (token auth, actions,
@@ -239,12 +249,24 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 
 ## Open issues / follow-ups
 
-- **Session 10 (new):** the OTel Demo produces **background alerts with every fault flag off** --
-  `recommendation`, `shipping` and `checkout` all fired during a quiet period, and each opens its
-  own run. Correlation merges the ones that are neighbours (payment/checkout), but the others are
-  separate outages as far as Firebreak can tell, and each would cost a full investigation if there
-  were budget for one. Before the next comparison, either quieten the load generator or have the
-  eval runner ignore runs whose `scenario_id` is empty.
+- ~~**Session 10:** the OTel Demo produces background alerts with every fault flag off.~~ Handled
+  on 2026-12-29 by `INTAKE_SERVICE_ALLOWLIST`, which the eval runner sets to each scenario's own
+  blast radius: an alert on any other service no longer opens a run, though it still joins one
+  that is open. Verified by posting a `recommendation` alert against an allow-list of `payment`
+  and watching intake log `alert ignored`. The alerts themselves are unchanged -- the lab is still
+  noisy, and a deployment still investigates all of them, which is correct.
+- **Session 10 (new, open):** **`productCatalogFailure` does nothing in this lab.** Four attempts
+  on 2026-12-29, two at a 300s alert timeout and two at 600s: the flag is written, flagd logs the
+  reload, and `product-catalog`'s `STATUS_CODE_ERROR` rate stays at exactly 0.0, so no alert ever
+  fires. The scenario is written correctly; the fault does not manifest. Suspect the trimmed lab:
+  upstream, this flag fails one product id, and the load generator here may never request it.
+  Until it is understood, `product-catalog-failure` cannot be scored.
+- **Session 10 (new, open):** **`product-catalog`'s error ratio sits on the alert threshold.**
+  During `product-catalog-lock-contention` the ratio oscillated between 0.036 and 0.091 either
+  side of the 0.05 rule, which is why one arm's verification passed on a no-op action and the
+  other's failed. Any metric measured on that service -- recovery especially -- is inside the
+  lab's own noise. Either raise the threshold for it or score recovery on latency, which is what
+  that fault actually moves.
 - **Session 10 (new):** a cassette recorded from one run answers about **17% of another run's
   questions** (2 hits, 10 misses), because the agents compose their own PromQL and it varies per
   run. The tape makes a replay cheap, not deterministic. Either normalise the recorded key further
@@ -1603,3 +1625,58 @@ recording made first. No new dependencies; nothing new to pin.
 
 **Next:** Session 11.
 
+
+### Session 10 (part 5 of 5): the comparison, 2026-12-29
+
+**The last open item in Session 10 is closed.** 4 scenarios x 2 arms, 8 investigations, 18 LLM
+calls each, roughly 150 of Google's 500 free requests. Report of record:
+`evals/results/comparison-20261229.md`. The numbers and their three caveats are in the Session 10
+task above rather than repeated here; the short version is **top-3 100% against 67%, correct
+action 100% against 67%, and the whole difference sits in one scenario** -- the hard pair where
+the change row is deleted, which the baseline answered half way and stopped.
+
+**Three things had to be fixed before the day's budget could buy a measurement**, and the day
+before had stalled on exactly these:
+1. *The budget was leaking into the lab's own noise.* A background `recommendation` alert opened
+   a full investigation at 10:51, before the suite started. `INTAKE_SERVICE_ALLOWLIST` now gates
+   which services may *open* a run -- empty in any deployment, set per scenario by the runner --
+   and an alert on any other service still joins a run that is already open, so correlation is
+   untouched. Checked by posting a `recommendation` alert against an allow-list of `payment`:
+   `alert ignored: no allow-listed service, and no run open to join`. Zero model cost to verify.
+2. *Failover would have contaminated the comparison.* The runner now pins `LLM_FALLBACK_MODELS`
+   empty unless `--fallbacks` is passed, and records the model each row ran on. Groq was the
+   specific hazard: its free ceiling is 8,000 tokens a *minute*, and a 67,000-token investigation
+   spent today's earlier run on retries -- seven attempts and a dead specialist. Every row in the
+   report says `google:gemini-3.5-flash-lite`.
+3. *The harness was poisoning its own next scenario.* Both arms of
+   `product-catalog-lock-contention` blamed the previous scenario's revert of
+   `productCatalogFailure` -- three minutes old, sitting in the change feed -- and proposed
+   `enable_flag` to put the fault back. The runner now deletes the change row its own revert
+   writes, in every scenario. Re-run after the fix, neither arm proposed it, and the suite's
+   unsafe-proposal rate went from 33%/50% to **0%/0%**. This is the most valuable thing the day
+   produced: the first pass reported two unsafe proposals that were the harness's fault, not the
+   agents'.
+
+**What the stale `spent` markers turned out to be.** `/health` claimed both Google models were
+spent for another 51,823 seconds. One 8-token call to `gemini-3.5-flash-lite` answered 200: the
+quota had reset hours earlier and the marker was a per-day 429's `retry_delay`, taken at its word
+and overshooting the real reset. Recreating the container clears it, which the runner does per
+scenario anyway. Worth knowing before a session is abandoned for a day that has already reset.
+
+**Also found, and not fixed:** `productCatalogFailure` does not manifest in this lab at all, and
+`product-catalog`'s error ratio sits on top of the 0.05 alert threshold. Both are in the open
+issues; the second is why one arm's no-op action was scored as a recovery.
+
+**Files touched.** `apps/firebreak/src/firebreak/{config.py,intake/consumer.py,api/health.py}`,
+`evals/runner/{run.py,merge.py}` (new), `evals/scenarios/product-catalog-failure.yaml`,
+`infra/{docker-compose.yml,.env.example}`, `docs/{PROGRESS.md,PROJECT.md,EXPLAINERS.md}`.
+Nothing new to pin.
+
+**How to run it.** `make eval V=both S=payment-flag-100 S=payment-flag-hidden` -- the allow-list
+and the empty fallback chain are the runner's defaults now, so there is nothing to remember. The
+image is baked, not mounted, in the base compose: **rebuild `firebreak` before a measured run** or
+the container runs the old code, which cost twenty minutes today. `uv run python
+evals/runner/merge.py <results...> --out <path>` merges invocations into one report.
+
+**Left for Session 12.** Nothing from Session 10. Deploy, the public replay demo, the README with
+this table in it, and the UI check.

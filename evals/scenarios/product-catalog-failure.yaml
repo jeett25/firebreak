@@ -7,7 +7,12 @@ expected:
   cause_category: feature_flag
   acceptable_actions: [disable_flag]
   also_affected: [frontend, recommendation]
-timeouts: { alert: 300, diagnosis: 900 }
+# 600, not 300, and even that is not the problem. Tried four times on 2026-12-29, twice at
+# each timeout: the flag goes to `on`, flagd logs the reload, and product-catalog's error
+# rate stays at exactly zero, so no alert ever fires and no run opens. This fault does not
+# manifest in the trimmed lab -- see the open issue in PROGRESS.md. The scenario is kept
+# because it is correctly written; it is the lab that does not honour the flag.
+timeouts: { alert: 600, diagnosis: 900 }
 notes: >-
   Product catalog is called by both the front end and recommendation, so a correct diagnosis
   has to walk the dependency graph down rather than blame the loudest caller.

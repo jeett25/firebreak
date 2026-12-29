@@ -290,6 +290,25 @@ class Intake:
             if joined is not None:
                 group_key = joined
 
+        # Would this alert open a *new* investigation, or join one that exists? Only the first
+        # is gated by the allow-list, and only when one is set.
+        if not only_resolved and config.INTAKE_SERVICE_ALLOWLIST:
+            joined_existing = group_key != facts["group_key"]
+            already_open = joined_existing or await repo.open_run_for_group(group_key) is not None
+            services = [s for s in facts.get("services") or [] if s]
+            if not already_open and not (set(services) & config.INTAKE_SERVICE_ALLOWLIST):
+                logger.info(
+                    "alert ignored: no allow-listed service, and no run open to join",
+                    extra={
+                        "fields": {
+                            "group_key": facts["group_key"],
+                            "services": services,
+                            "allowlist": sorted(config.INTAKE_SERVICE_ALLOWLIST),
+                        }
+                    },
+                )
+                return "", False
+
         for attempt in range(3):
             try:
                 async with pool.pool().connection() as conn, conn.transaction():
