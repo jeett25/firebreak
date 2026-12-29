@@ -161,6 +161,7 @@ make rag-eval                         # retrieval recall@5 and MRR
 | [docs/EXPLAINERS.md](docs/EXPLAINERS.md) | How each component works, written while building it |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Build log, session by session, including what broke |
 | [docs/DESIGN.md](docs/DESIGN.md) | The design system behind the UI |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | How the public demo is hosted, and why it cannot act |
 
 ## Status and limitations
 
