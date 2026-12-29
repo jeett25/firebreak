@@ -30,3 +30,6 @@ evals/scenarios/
 # Generated eval reports and recorded cassettes. Written by the runner, not by hand.
 evals/results/
 evals/cassettes/
+# Exported replay documents. Byte-for-byte what `replays export` writes, so that re-exporting
+# one shows a real diff and not a formatter's.
+evals/replays/*.json
