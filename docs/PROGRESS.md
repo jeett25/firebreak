@@ -230,8 +230,8 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 ## Session 12: Deploy + polish ⬜
 - [ ] `docker-compose.prod.yml`, image builds to GHCR, deploy to EC2 over SSH from GitHub Actions.
 - [ ] Public replay demo with demo accounts.
-- [ ] README: problem, demo GIF/video, architecture, results table (real numbers), design
-      decisions, how to run.
+- [ ] README: problem, demo GIF/video, architecture, results table (real numbers -- take them
+      from `docs/RESULTS.md`, which is the results of record), design decisions, how to run.
 - [ ] Final check of the UI against DESIGN.md: Lighthouse, keyboard navigation, dark mode.
 
 ---

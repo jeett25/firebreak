@@ -10,6 +10,7 @@ record and the human UI. The old `sevline` GitHub repo is retired: never push to
 2. `docs/PROJECT.md`: the full spec: architecture, contracts, data models, decisions.
 3. `docs/DESIGN.md`: read it only in sessions that touch the UI.
 4. `docs/EXPLAINERS.md`: short notes on how each built component works.
+5. `docs/RESULTS.md`: every measured number, how it was measured, and what it does not prove.
 
 Don't re-read the whole codebase. Read only the folders the current session touches.
 
