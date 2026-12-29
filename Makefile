@@ -8,7 +8,8 @@ NET = $(shell $(COMPOSE) config --format json | python3 -c \
 
 .PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay replays \
 	rag-ingest rag-eval rag-search card a2a actions postmortem scenarios cassette \
-	cassette-stop cassette-replay blackbox redteam redteam-run judge judge-agreement
+	cassette-stop cassette-replay blackbox redteam redteam-run judge judge-agreement \
+	clean-disk lab-stop
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -23,6 +24,28 @@ lab: infra/.env $(FLAGS) ## App plus the OpenTelemetry Demo
 
 down: ## Stop everything; data volumes are kept
 	$(COMPOSE) --profile lab down
+
+# Reclaims only what rebuilds itself. It does NOT prune volumes, and that is deliberate: this
+# machine carries three other projects whose stopped containers hold their data in volumes, and
+# `docker volume prune` does not know which is which. See docs/PROGRESS.md, "What is safe to
+# delete", before reaching for anything heavier than this.
+clean-disk: ## Reclaim build caches and dangling images (never volumes, never data)
+	@echo "before:" && df -h / | tail -1
+	docker buildx prune --force
+	docker image prune --force
+	npm cache clean --force
+	uv cache prune
+	@echo "after:" && df -h / | tail -1
+	@echo
+	@echo "Kept on purpose: every volume, the lab's images, and the other projects' containers."
+	@echo "To free another ~10GB you can delete the OpenTelemetry Demo images, but they are a"
+	@echo "multi-gigabyte download to get back: docker images 'ghcr.io/open-telemetry/demo'"
+
+lab-stop: ## Stop the lab, keep its images; frees about 4GB of RAM
+	$(COMPOSE) --profile lab stop load-generator frontend frontend-proxy ad cart checkout \
+		currency email payment product-catalog quote recommendation shipping image-provider \
+		opensearch jaeger prometheus alertmanager otel-collector flagd astronomy-db valkey-cart
+	@echo "Lab stopped. Sevline and Firebreak are still up. \`make lab\` brings it back."
 
 logs: ## Follow logs; one service with S=firebreak
 	$(COMPOSE) --profile lab logs --follow --tail 50 $(S)

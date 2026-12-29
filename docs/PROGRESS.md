@@ -247,6 +247,37 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
   the major version `langchain-mcp-adapters` 0.3.2 pins — so the v1-client/v2-server split is
   checked every time it runs.
 
+## What is safe to delete on the dev machine
+
+Written 2026-12-29, after reclaiming 22 GB. `make clean-disk` does the safe part; this is the
+list for when that is not enough, so a future session does not have to work it out again.
+
+**Safe — rebuilds itself, no decision needed:**
+- Docker build cache (`docker buildx prune`). This was **21 GB of the 22**. Check it first.
+- `~/.npm` (2.9 GB) and `~/.cache/uv`. Both re-download.
+- Dangling images (`docker image prune`, untagged `<none>` layers).
+- `node_modules/` (402 MB) and `apps/firebreak/.venv` (318 MB): `npm ci` and `uv sync` restore them.
+- The project's own built images (`firebreak-*`): `make up` rebuilds them in a few minutes.
+
+**Safe but expensive to undo:**
+- The OpenTelemetry Demo images, about 10 GB (`ghcr.io/open-telemetry/demo:3.2.0-*`). Nothing
+  depends on them being local, and **the hosted demo does not use them at all** -- but getting
+  them back is a multi-gigabyte download. Prefer `make lab-stop`, which frees the ~4 GB of RAM
+  the lab holds and leaves the images in place.
+
+**Never, without exporting first:**
+- **Docker volumes. Do not run `docker volume prune` on this machine.** This Mac carries three
+  other projects -- `b2b-receivables-intelligence`, `backend`, `careerpilot` -- whose stopped
+  containers hold their data in volumes, and the prune does not distinguish them from ours.
+- The Postgres volume holds the run history; the Mongo volume holds Sevline's incidents. They are
+  *now* disposable only because every replay was exported to `evals/replays/*.json` and committed.
+  Record and export any new run worth showing **before** wiping either.
+- `infra/.env` -- gitignored, and the only copy of the API keys and secrets.
+
+**In git, so delete-proof, and listed here so nobody "cleans" them:** `evals/replays/` (the demo's
+content), `evals/results/` (every measured number), `evals/cassettes/` (recorded tool answers that
+cost a day's model budget to make), and `knowledge/` (the corpus the RAG eval scores against).
+
 ## Open issues / follow-ups
 
 - ~~**Session 10:** the OTel Demo produces background alerts with every fault flag off.~~ Handled
