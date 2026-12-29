@@ -232,7 +232,9 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 - [ ] Public replay demo with demo accounts.
 - [ ] README: problem, demo GIF/video, architecture, results table (real numbers -- take them
       from `docs/RESULTS.md`, which is the results of record), design decisions, how to run.
-- [ ] Final check of the UI against DESIGN.md: Lighthouse, keyboard navigation, dark mode.
+- [x] Final check of the UI against DESIGN.md: responsive down to 360px, dark mode and
+      contrast measured to WCAG AA, keyboard paths reviewed. **Lighthouse not run** -- no
+      browser was reachable from the session; the bundle budget was checked instead.
 
 ---
 
@@ -1711,3 +1713,44 @@ evals/runner/merge.py <results...> --out <path>` merges invocations into one rep
 
 **Left for Session 12.** Nothing from Session 10. Deploy, the public replay demo, the README with
 this table in it, and the UI check.
+
+### Session 12 (part 1): the UI on a small screen, and a palette that is measured, 2026-12-29
+
+Done while the Oracle capacity loop runs in the background (see part 2). Nothing here needed a
+server.
+
+**The bug worth having found.** Below 640px the sidebar is `hidden sm:flex` and **nothing
+replaced it**, so on a phone a signed-in user could reach no section but the one they landed on.
+The ⌘K palette was the only other route and a phone has no ⌘K. The nav item list is now one
+`NavList` component used twice -- in the sidebar, and in a Radix drawer behind a menu button that
+appears only below `sm`. One list, so the two cannot drift.
+
+**The rest of the responsive pass:**
+- `Table` wrapped its rows in `overflow-hidden`, so a table wider than the screen had its extra
+  columns *clipped off* with no way to reach them. It is `overflow-x-auto` now.
+- The evals table showed all 7 columns at every width -- the page a recruiter is most likely to
+  open. Difficulty, Agents, Action and Cost now drop at `md`, `sm`, `lg` and `md`.
+- `CostMeter` went from 4 columns to 2 below `sm`; the landing hero steps 36/48/64px and its
+  hard line break is hidden where the text already wraps.
+- The top bar gained a menu button, and its Search control collapses to an icon below `md`.
+
+**The palette had never actually been checked.** DESIGN.md has asked for WCAG AA since Session 3.
+Measured: **8 of 17 tokens were below 4.5:1** for normal text -- worst `subtle` at 3.40 (dark) and
+3.16 (light), which is exactly the token carrying the smallest text on the page. Each failing
+token was walked up or down in HLS with hue and saturation held, until it cleared 4.5:1 against
+the worst of `canvas`, `surface` and `raised`. Both themes are now at **0 tokens below AA**. The
+shifts are invisible except for `subtle` (`#ff2d55` became `#ff355b`, the same red); light
+`accent-hover` moved too, or it would have collided with the new accent.
+
+**Files:** `apps/sevline-web/src/shell/AppShell.jsx`, `src/ui/Table.jsx`,
+`src/pages/EvalsPage.jsx`, `src/pages/landing/Hero.jsx`, `src/components/agent/CostMeter.jsx`,
+`src/index.css`; `docs/DESIGN.md` (new section 8), `docs/PROJECT.md` (2 decisions),
+`docs/EXPLAINERS.md`.
+
+**How to check it:** `npm run build:size` -> 138.9 KB of 200 KB, every route chunk inside budget;
+`npm test` -> 49 pass; `npm run lint` and `prettier --check` clean. Narrow a browser under 640px
+and the drawer appears.
+
+**Left undone:** Lighthouse. The Chrome extension would not connect from this session, so
+performance and a11y were checked by reading and by measurement (bundle budget, contrast maths)
+rather than by a score. Worth one real run against the deployed site once it exists.

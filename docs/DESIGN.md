@@ -158,3 +158,21 @@ dialogs, command palette).
   - uPlot
   - a small diff library for the postmortem diff
 - Build our own styled components on top of these, so the look is ours and not a library default.
+
+## 8. Small screens (added Session 12)
+This document was written for a desk: an incident responder at a laptop. The pages are also
+opened on a phone -- by someone paged away from a desk, and by anyone handed the demo link --
+so every screen has to stay usable down to 360px.
+
+- **Navigation.** The sidebar hides below `sm`. A drawer behind a menu button in the top bar
+  carries the same items, built from the same list, so the two can never disagree. Without it
+  there is no way off the current page on a phone.
+- **Tables.** Drop columns at breakpoints rather than shrinking type: `Th`/`Td` carry
+  `hidden md:table-cell` and so on. The columns that remain are the ones you would triage by.
+  The table wrapper scrolls sideways as a backstop; it must never clip.
+- **Dense grids.** Anything at four or more columns halves on a phone.
+- **Display type.** The landing hero steps 36 -> 48 -> 64px. Hard line breaks inside a headline
+  are hidden below `sm`, where the text already wraps on its own.
+- **Touch targets.** Navigation rows are 36px tall or more. Hover-only affordances need a
+  non-hover equivalent: tooltips are suppressed in the drawer and the text is shown inline,
+  because a touch screen has no hover.

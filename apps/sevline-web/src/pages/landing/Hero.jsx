@@ -37,9 +37,11 @@ export function Hero() {
             <Eyebrow>Multi-agent incident response</Eyebrow>
           </Reveal>
           <Reveal delay={0.06}>
-            <h1 className="mt-5 text-3xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance sm:text-4xl">
-              Agents diagnose the incident.
-              <br />
+            {/* The forced break sets the two halves of the claim on their own lines, which
+                only works once the line is wide enough to hold one. On a phone the text
+                wraps on its own, and the extra break just adds a ragged short line. */}
+            <h1 className="mt-5 text-2xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance sm:text-3xl lg:text-4xl">
+              Agents diagnose the incident. <br className="hidden sm:inline" />
               <span className="text-accent">A human approves the fix.</span>
             </h1>
           </Reveal>

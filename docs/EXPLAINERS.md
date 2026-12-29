@@ -1557,3 +1557,28 @@ change_log ORDER BY occurred_at` after a suite -- the reverts are gone and the i
 was the cheat. A scenario is a claim about one fault in one world, and the cleanup of the
 previous experiment is not an event in that world. The first pass reported two unsafe proposals
 that belonged to the harness, and reporting those as the agents' would have been the real error.
+
+### Small screens, and a palette measured instead of assumed (Session 12)
+**What it does.** Makes every app screen usable down to 360px, and brings all 17 colour
+tokens to WCAG AA for normal text in both themes.
+
+**How it works.** The sidebar's item list became one `NavList` component rendered twice: in
+the sidebar above `sm`, and in a Radix drawer behind a menu button below it. Tables drop
+their secondary columns at breakpoints and the wrapper scrolls sideways instead of clipping.
+A script walks each token's HLS lightness, hue and saturation fixed, until it clears 4.5:1
+against the worst of `canvas`, `surface` and `raised`.
+
+**Why this design.** The drawer shares one list because two nav definitions drift apart.
+The contrast fix is computed rather than hand-picked so the hue decisions in DESIGN.md
+survive: `#ff2d55` became `#ff355b`, which is the same red.
+
+**Where.** `apps/sevline-web/src/shell/AppShell.jsx` (`NavList`, `MobileNav`),
+`src/ui/Table.jsx`, `src/pages/EvalsPage.jsx`, `src/index.css`.
+
+**See it working.** Narrow the browser under 640px: the menu button appears and the drawer
+carries the nav. `npm run build:size` stays inside budget at 138.9 KB of 200 KB.
+
+**Interview angle:** *How did you know the contrast was wrong?* I measured it. DESIGN.md had
+asked for AA since Session 3 and nobody had checked; eight tokens sat between 3.16:1 and
+4.44:1. Writing the checker took less time than arguing about whether a grey looked light
+enough, and it turns a taste question into a number that either passes or does not.

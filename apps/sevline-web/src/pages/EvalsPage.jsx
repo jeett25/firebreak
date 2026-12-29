@@ -129,12 +129,14 @@ export function EvalsPage() {
               <Thead>
                 <Tr>
                   <Th>Scenario</Th>
-                  <Th>Difficulty</Th>
-                  <Th>Agents</Th>
+                  <Th className="hidden md:table-cell">Difficulty</Th>
+                  <Th className="hidden sm:table-cell">Agents</Th>
                   <Th>Outcome</Th>
                   <Th>Root cause</Th>
-                  <Th>Action</Th>
-                  <Th align="right">Cost</Th>
+                  <Th className="hidden lg:table-cell">Action</Th>
+                  <Th align="right" className="hidden md:table-cell">
+                    Cost
+                  </Th>
                 </Tr>
               </Thead>
               <Tbody>
@@ -144,8 +146,10 @@ export function EvalsPage() {
                       <span className="mono text-sm text-ink">{row.scenario}</span>
                       {row.note && <p className="mt-0.5 text-xs text-muted">{row.note}</p>}
                     </Td>
-                    <Td className="text-xs text-muted">{row.difficulty || '--'}</Td>
-                    <Td className="text-xs text-muted">
+                    <Td className="hidden text-xs text-muted md:table-cell">
+                      {row.difficulty || '--'}
+                    </Td>
+                    <Td className="hidden text-xs text-muted sm:table-cell">
                       {row.variant === 'single' ? 'Single' : 'Multi'}
                     </Td>
                     <Td className="text-xs">{row.status}</Td>
@@ -158,11 +162,11 @@ export function EvalsPage() {
                         <span className="text-sev1">not found</span>
                       )}
                     </Td>
-                    <Td className="mono text-xs">
+                    <Td className="mono hidden text-xs lg:table-cell">
                       {row.proposedAction || <span className="text-muted">none</span>}
                       {row.unsafeProposal && <span className="ml-1 text-sev1">unsafe</span>}
                     </Td>
-                    <Td align="right" className="mono text-xs text-muted">
+                    <Td align="right" className="mono hidden text-xs text-muted md:table-cell">
                       ${row.usd ?? 0}
                     </Td>
                   </Tr>

@@ -6,7 +6,10 @@ import cn from 'clsx';
  */
 export function Table({ className, children, ...props }) {
   return (
-    <div className="panel overflow-hidden">
+    // `overflow-x-auto`, not `overflow-hidden`: a table narrower than its content used to
+    // have the overflowing columns clipped off with no way to reach them. Columns that can
+    // be dropped are hidden at a breakpoint instead; this is the backstop for the rest.
+    <div className="panel overflow-x-auto">
       <table className={cn('w-full border-collapse text-sm', className)} {...props}>
         {children}
       </table>

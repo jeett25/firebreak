@@ -29,7 +29,7 @@ export function CostMeter({ cost }) {
       aria-label="Cost and time"
       className="space-y-2 rounded-[var(--radius-control)] border border-line bg-sunken/60 p-2.5"
     >
-      <dl className="grid grid-cols-4 gap-2">
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="tokens in" value={compact(cost.tokensIn)} title={`${cost.tokensIn} tokens`} />
         <Stat
           label="tokens out"
