@@ -47,7 +47,7 @@ def main() -> int:
 
     markdown = reporting.markdown(rows, summary, when)
     args.out.with_suffix(".md").write_text(markdown)
-    args.out.with_suffix(".json").write_text(
+    payload = (
         json.dumps(
             {
                 "startedAt": started,
@@ -56,9 +56,17 @@ def main() -> int:
                 "rows": rows,
             },
             indent=2,
+            default=str,
         )
         + "\n"
     )
+    args.out.with_suffix(".json").write_text(payload)
+    # The merged file is the comparison *of record*, so it becomes `latest.json` as well.
+    # Without this, `latest.json` is whatever invocation ran last -- and on 2026-12-29 that was a
+    # two-scenario diagnostic re-run whose only scorable scenario was the one both arms got
+    # wrong. The eval gate read 0% top-1 from it and failed the build on a number that was never
+    # the result of anything.
+    (args.out.parent / "latest.json").write_text(payload)
     print(markdown)
     return 0
 
