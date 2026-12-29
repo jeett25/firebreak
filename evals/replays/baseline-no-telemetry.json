@@ -1,0 +1,329 @@
+{
+  "id": "baseline-no-telemetry",
+  "title": "Single agent, with the telemetry stack down",
+  "incident": "INC-17",
+  "severity": "SEV1",
+  "status": "escalated",
+  "variant": "single",
+  "headline": "No evidence was gathered, so there is nothing to conclude from.",
+  "scenarioId": null,
+  "durationMs": 102011,
+  "eventCount": 12,
+  "findings": 0,
+  "usd": 0.0067,
+  "published": false,
+  "recordedAt": "2026-12-27T15:19:26.956270+00:00",
+  "bundle": {
+    "run": {
+      "cost": {
+        "usd": 0.0067,
+        "capUsd": 2.0,
+        "wallMs": 102011,
+        "llmCalls": 5,
+        "tokensIn": 18153,
+        "tokensOut": 1008,
+        "toolCalls": 3
+      },
+      "plan": {
+        "steps": [
+          "15 tools available",
+          "Unable to gather any evidence because all observability queries failed."
+        ],
+        "summary": "Single-agent baseline: one agent with every tool, no plan and no fan-out.",
+        "dispatched": [
+          "baseline"
+        ]
+      },
+      "error": null,
+      "model": {
+        "commander": "openai/gpt-oss-120b",
+        "specialist": "openai/gpt-oss-20b"
+      },
+      "runId": "run_6d4c2f6bc00e",
+      "steps": [
+        {
+          "id": "s-baseline",
+          "agent": "baseline",
+          "label": "Investigating (single agent)",
+          "status": "done",
+          "findings": 0,
+          "durationMs": 101843
+        },
+        {
+          "id": "s-rank",
+          "agent": "commander",
+          "label": "Ranking hypotheses",
+          "status": "done"
+        }
+      ],
+      "status": "escalated",
+      "variant": "single",
+      "decision": null,
+      "findings": [],
+      "incident": "INC-17",
+      "proposal": null,
+      "execution": null,
+      "startedAt": "2026-12-27 15:15:25.861253+00:00",
+      "toolCalls": {
+        "fc_31e8a3d1-29eb-458e-8dbf-40ce92aba21f": {
+          "id": "fc_31e8a3d1-29eb-458e-8dbf-40ce92aba21f",
+          "ok": false,
+          "tool": "alerts",
+          "agent": "baseline",
+          "query": "limit=20 state=firing",
+          "result": {
+            "kind": "json",
+            "note": "tool error",
+            "value": {
+              "output": "Error executing tool alerts: could not reach Prometheus at http://prometheus:9090: ConnectError. The observability lab may not be running."
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 47
+        },
+        "fc_4a94450b-cbb1-4213-9111-a6436d44fcd7": {
+          "id": "fc_4a94450b-cbb1-4213-9111-a6436d44fcd7",
+          "ok": false,
+          "tool": "log_volume",
+          "agent": "baseline",
+          "query": "buckets=12 end=now level=error service=payment start=now-30m",
+          "result": {
+            "kind": "json",
+            "note": "tool error",
+            "value": {
+              "output": "Error executing tool log_volume: could not reach OpenSearch at http://opensearch:9200: ConnectError. The observability lab may not be running."
+            }
+          },
+          "server": "mcp-opensearch",
+          "stepId": "s-baseline",
+          "durationMs": 63
+        },
+        "fc_b9dc6443-f4ce-495b-bf17-3a3d5a3ecee7": {
+          "id": "fc_b9dc6443-f4ce-495b-bf17-3a3d5a3ecee7",
+          "ok": false,
+          "tool": "list_metrics",
+          "agent": "baseline",
+          "query": "limit=20 pattern=payment",
+          "result": {
+            "kind": "json",
+            "note": "tool error",
+            "value": {
+              "output": "Error executing tool list_metrics: could not reach Prometheus at http://prometheus:9090: ConnectError. The observability lab may not be running."
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 73
+        }
+      },
+      "escalation": {
+        "reason": "No evidence was gathered, so there is nothing to conclude from.",
+        "trigger": "every specialist returned empty",
+        "whatIsKnown": "All tool calls failed due to connectivity errors to Prometheus and OpenSearch, so no data could be retrieved.",
+        "whatToCheck": [
+          "Whether the telemetry stack and the MCP servers are reachable."
+        ]
+      },
+      "finishedAt": "2026-12-27 15:17:07.872359+00:00",
+      "hypotheses": [],
+      "postmortem": null,
+      "lastEventId": 1151,
+      "verification": null,
+      "actionRequestId": null
+    },
+    "events": [
+      {
+        "at": "2026-12-27 15:15:26.003136+00:00",
+        "seq": 1140,
+        "data": {
+          "model": {
+            "commander": "openai/gpt-oss-120b",
+            "specialist": "openai/gpt-oss-120b"
+          },
+          "runId": "run_6d4c2f6bc00e",
+          "status": "investigating",
+          "incident": "INC-17",
+          "startedAt": "2026-12-27T15:15:25.861253+00:00"
+        },
+        "type": "run",
+        "offsetMs": 0
+      },
+      {
+        "at": "2026-12-27 15:15:26.007467+00:00",
+        "seq": 1141,
+        "data": {
+          "id": "s-baseline",
+          "agent": "baseline",
+          "label": "Investigating (single agent)",
+          "status": "running"
+        },
+        "type": "step",
+        "offsetMs": 4
+      },
+      {
+        "at": "2026-12-27 15:15:26.731151+00:00",
+        "seq": 1142,
+        "data": {
+          "id": "fc_b9dc6443-f4ce-495b-bf17-3a3d5a3ecee7",
+          "ok": false,
+          "tool": "list_metrics",
+          "agent": "baseline",
+          "query": "limit=20 pattern=payment",
+          "result": {
+            "kind": "json",
+            "note": "tool error",
+            "value": {
+              "output": "Error executing tool list_metrics: could not reach Prometheus at http://prometheus:9090: ConnectError. The observability lab may not be running."
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 73
+        },
+        "type": "tool_call",
+        "offsetMs": 728
+      },
+      {
+        "at": "2026-12-27 15:15:45.495323+00:00",
+        "seq": 1143,
+        "data": {
+          "id": "fc_4a94450b-cbb1-4213-9111-a6436d44fcd7",
+          "ok": false,
+          "tool": "log_volume",
+          "agent": "baseline",
+          "query": "buckets=12 end=now level=error service=payment start=now-30m",
+          "result": {
+            "kind": "json",
+            "note": "tool error",
+            "value": {
+              "output": "Error executing tool log_volume: could not reach OpenSearch at http://opensearch:9200: ConnectError. The observability lab may not be running."
+            }
+          },
+          "server": "mcp-opensearch",
+          "stepId": "s-baseline",
+          "durationMs": 63
+        },
+        "type": "tool_call",
+        "offsetMs": 19492
+      },
+      {
+        "at": "2026-12-27 15:16:07.309264+00:00",
+        "seq": 1144,
+        "data": {
+          "id": "fc_31e8a3d1-29eb-458e-8dbf-40ce92aba21f",
+          "ok": false,
+          "tool": "alerts",
+          "agent": "baseline",
+          "query": "limit=20 state=firing",
+          "result": {
+            "kind": "json",
+            "note": "tool error",
+            "value": {
+              "output": "Error executing tool alerts: could not reach Prometheus at http://prometheus:9090: ConnectError. The observability lab may not be running."
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 47
+        },
+        "type": "tool_call",
+        "offsetMs": 41306
+      },
+      {
+        "at": "2026-12-27 15:17:07.854136+00:00",
+        "seq": 1145,
+        "data": {
+          "id": "s-baseline",
+          "agent": "baseline",
+          "status": "done",
+          "findings": 0,
+          "durationMs": 101843
+        },
+        "type": "step",
+        "offsetMs": 101851
+      },
+      {
+        "at": "2026-12-27 15:17:07.856803+00:00",
+        "seq": 1146,
+        "data": {
+          "usd": 0.0067,
+          "capUsd": 2.0,
+          "wallMs": 101947,
+          "llmCalls": 5,
+          "tokensIn": 18153,
+          "tokensOut": 1008
+        },
+        "type": "cost",
+        "offsetMs": 101853
+      },
+      {
+        "at": "2026-12-27 15:17:07.858945+00:00",
+        "seq": 1147,
+        "data": {
+          "steps": [
+            "15 tools available",
+            "Unable to gather any evidence because all observability queries failed."
+          ],
+          "summary": "Single-agent baseline: one agent with every tool, no plan and no fan-out.",
+          "dispatched": [
+            "baseline"
+          ]
+        },
+        "type": "plan",
+        "offsetMs": 101855
+      },
+      {
+        "at": "2026-12-27 15:17:07.862553+00:00",
+        "seq": 1148,
+        "data": {
+          "id": "s-rank",
+          "agent": "commander",
+          "label": "Ranking hypotheses",
+          "status": "running"
+        },
+        "type": "step",
+        "offsetMs": 101859
+      },
+      {
+        "at": "2026-12-27 15:17:07.864280+00:00",
+        "seq": 1149,
+        "data": {
+          "id": "s-rank",
+          "agent": "commander",
+          "status": "done"
+        },
+        "type": "step",
+        "offsetMs": 101861
+      },
+      {
+        "at": "2026-12-27 15:17:07.873225+00:00",
+        "seq": 1150,
+        "data": {
+          "runId": "run_6d4c2f6bc00e",
+          "status": "escalated",
+          "findings": 0,
+          "headline": "No specialist produced a finding.",
+          "verified": false,
+          "actionRequestId": ""
+        },
+        "type": "run",
+        "offsetMs": 101870
+      },
+      {
+        "at": "2026-12-27 15:17:07.873981+00:00",
+        "seq": 1151,
+        "data": {
+          "usd": 0.0067,
+          "capUsd": 2.0,
+          "wallMs": 101964,
+          "llmCalls": 5,
+          "tokensIn": 18153,
+          "tokensOut": 1008
+        },
+        "type": "cost",
+        "offsetMs": 101870
+      }
+    ]
+  }
+}

@@ -1,0 +1,1295 @@
+{
+  "id": "baseline-hidden-evidence",
+  "title": "The same fault, one agent: right service, no fix",
+  "incident": "INC-9",
+  "severity": "SEV1",
+  "status": "escalated",
+  "variant": "single",
+  "headline": "The paymentFailure feature flag was toggled on and caused high error rates in payment and checkout services.",
+  "scenarioId": "payment-flag-hidden",
+  "durationMs": 77443,
+  "eventCount": 27,
+  "findings": 2,
+  "usd": 0.0,
+  "published": true,
+  "recordedAt": "2026-12-29T14:36:02.624323+00:00",
+  "bundle": {
+    "run": {
+      "cost": {
+        "usd": 0.0,
+        "capUsd": 2.0,
+        "wallMs": 77443,
+        "llmCalls": 14,
+        "tokensIn": 77660,
+        "tokensOut": 1772,
+        "toolCalls": 10
+      },
+      "plan": {
+        "steps": [
+          "15 tools available",
+          "Both checkout and payment services exhibit high error ratios while the paymentFailure feature flag history shows past activations."
+        ],
+        "summary": "Single-agent baseline: one agent with every tool, no plan and no fan-out.",
+        "dispatched": [
+          "baseline"
+        ]
+      },
+      "error": null,
+      "model": {
+        "commander": "google:gemini-3.5-flash-lite",
+        "specialist": "google:gemini-3.5-flash-lite"
+      },
+      "runId": "run_53813d927477",
+      "steps": [
+        {
+          "id": "s-baseline",
+          "agent": "baseline",
+          "label": "Investigating (single agent)",
+          "status": "done",
+          "findings": 2,
+          "durationMs": 65362
+        },
+        {
+          "id": "s-rank",
+          "agent": "commander",
+          "label": "Ranking hypotheses",
+          "status": "done"
+        },
+        {
+          "id": "s-propose",
+          "agent": "commander",
+          "label": "Choosing an action",
+          "status": "done"
+        }
+      ],
+      "status": "escalated",
+      "variant": "single",
+      "decision": null,
+      "findings": [
+        {
+          "id": "f-baseline-error-ratio",
+          "body": "At 2026-12-29T11:45:55Z, service:request_errors:ratio_rate2m showed checkout error ratio at 0.4615 and payment at 0.60.",
+          "data": {
+            "tools": [
+              "query"
+            ],
+            "uncitedToolCalls": []
+          },
+          "kind": "evidence",
+          "agent": "baseline",
+          "title": "checkout error ratio 0.46 and payment error ratio 0.60",
+          "confidence": 1.0,
+          "toolCallIds": [
+            "call_8130105519463794303"
+          ]
+        },
+        {
+          "id": "f-baseline-payment-failure-flag",
+          "body": "Flag paymentFailure was turned from off to 100% at 2026-12-29T11:38:25Z and disabled back to off at 2026-12-29T11:40:49Z.",
+          "data": {
+            "tools": [
+              "flag_history"
+            ],
+            "uncitedToolCalls": []
+          },
+          "kind": "evidence",
+          "agent": "baseline",
+          "title": "paymentFailure flag enabled at 2026-12-29T11:38:25Z",
+          "confidence": 1.0,
+          "toolCallIds": [
+            "call_10816667297098776647"
+          ]
+        }
+      ],
+      "incident": "INC-9",
+      "proposal": null,
+      "execution": null,
+      "startedAt": "2026-12-29T11:45:47.439876+00:00",
+      "toolCalls": {
+        "call_828262094600438285": {
+          "id": "call_828262094600438285",
+          "ok": true,
+          "tool": "flag_state",
+          "agent": "baseline",
+          "query": "active_only=True",
+          "result": {
+            "kind": "table",
+            "note": "1 flag(s) are NOT off. In this lab an active flag IS the injected fault, so check flag_history for when it was turned on.",
+            "rows": [
+              [
+                "paymentFailure",
+                "100%",
+                "1",
+                "true",
+                "false",
+                "Fail payment service charge requests n%"
+              ]
+            ],
+            "columns": [
+              "key",
+              "variant",
+              "value",
+              "enabled",
+              "is_off",
+              "description"
+            ],
+            "rowCount": 1
+          },
+          "server": "mcp-changes",
+          "stepId": "s-baseline",
+          "durationMs": 116
+        },
+        "call_2864738304967183665": {
+          "id": "call_2864738304967183665",
+          "ok": true,
+          "tool": "list_metrics",
+          "agent": "baseline",
+          "query": "pattern=error",
+          "result": {
+            "kind": "json",
+            "note": "",
+            "value": {
+              "note": null,
+              "names": [
+                "httpcheck_error",
+                "otelcol_scraper_errored_metric_points_total",
+                "service:request_errors:ratio_rate2m",
+                "system_network_errors_total"
+              ],
+              "pattern": "error",
+              "truncated": false,
+              "names_total": 4,
+              "names_returned": 4
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 140
+        },
+        "call_6729541537725502388": {
+          "id": "call_6729541537725502388",
+          "ok": true,
+          "tool": "search_logs",
+          "agent": "baseline",
+          "query": "service=payment start=2026-12-29T11:45:00Z level=error end=2026-12-29T11:46:47Z",
+          "result": {
+            "kind": "json",
+            "note": "Nothing matched. Check the service name with log_services (names are exact, e.g. 'payment' not 'payment-service'), widen the window, or drop the text filter -- full text uses AND across words, so every word must appear. A level filter excludes lines with no severity field at all, which in this lab is every frontend-proxy access log.",
+            "value": {
+              "end": "2026-12-29T11:46:47+00:00",
+              "note": "Nothing matched. Check the service name with log_services (names are exact, e.g. 'payment' not 'payment-service'), widen the window, or drop the text filter -- full text uses AND across words, so every word must appear. A level filter excludes lines with no severity field at all, which in this lab is every frontend-proxy access log.",
+              "text": null,
+              "level": "error",
+              "lines": [],
+              "start": "2026-12-29T11:45:00+00:00",
+              "service": "payment",
+              "trace_id": null,
+              "collapsed": false,
+              "truncated": false,
+              "hits_total": 0,
+              "hits_scanned": 0,
+              "index_pattern": "otel-logs-*",
+              "lines_returned": 0
+            }
+          },
+          "server": "mcp-opensearch",
+          "stepId": "s-baseline",
+          "durationMs": 1663
+        },
+        "call_7842120615469700981": {
+          "id": "call_7842120615469700981",
+          "ok": true,
+          "tool": "list_metrics",
+          "agent": "baseline",
+          "query": "pattern=request",
+          "result": {
+            "kind": "json",
+            "note": "",
+            "value": {
+              "note": null,
+              "names": [
+                "demo_ad_requests_total",
+                "demo_recommendation_requests_total",
+                "feature_flag_evaluation_requests_total",
+                "http_client_active_requests",
+                "http_client_request_body_size_bytes_bucket",
+                "http_client_request_body_size_bytes_count",
+                "http_client_request_body_size_bytes_sum",
+                "http_client_request_duration_seconds_bucket",
+                "http_client_request_duration_seconds_count",
+                "http_client_request_duration_seconds_sum",
+                "http_server_active_requests",
+                "http_server_request_body_size_bytes_bucket",
+                "http_server_request_body_size_bytes_count",
+                "http_server_request_body_size_bytes_sum",
+                "http_server_request_duration_seconds_bucket",
+                "http_server_request_duration_seconds_count",
+                "http_server_request_duration_seconds_sum",
+                "jaeger_storage_requests_total",
+                "kestrel_queued_requests",
+                "nginx_requests_total",
+                "otelcol_exporter_in_flight_requests",
+                "rpc_client_request_size_bytes_bucket",
+                "rpc_client_request_size_bytes_count",
+                "rpc_client_request_size_bytes_sum",
+                "rpc_client_requests_per_rpc_bucket",
+                "rpc_client_requests_per_rpc_count",
+                "rpc_client_requests_per_rpc_sum",
+                "rpc_server_request_size_bytes_bucket",
+                "rpc_server_request_size_bytes_count",
+                "rpc_server_request_size_bytes_sum",
+                "rpc_server_requests_per_rpc_bucket",
+                "rpc_server_requests_per_rpc_count",
+                "rpc_server_requests_per_rpc_sum",
+                "service:request_duration_ms:p95_2m",
+                "service:request_errors:ratio_rate2m"
+              ],
+              "pattern": "request",
+              "truncated": false,
+              "names_total": 35,
+              "names_returned": 35
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 113
+        },
+        "call_8130105519463794303": {
+          "id": "call_8130105519463794303",
+          "ok": true,
+          "tool": "query",
+          "agent": "baseline",
+          "query": "max_series=10 expr=service:request_errors:ratio_rate2m",
+          "result": {
+            "kind": "table",
+            "note": "",
+            "rows": [
+              [
+                "service:request_errors:ratio_rate2m",
+                "0.4615"
+              ],
+              [
+                "service:request_errors:ratio_rate2m",
+                "0.00551"
+              ],
+              [
+                "service:request_errors:ratio_rate2m",
+                "0"
+              ],
+              [
+                "service:request_errors:ratio_rate2m",
+                "0"
+              ],
+              [
+                "service:request_errors:ratio_rate2m",
+                "0.6"
+              ]
+            ],
+            "columns": [
+              "metric",
+              "value"
+            ],
+            "rowCount": 8
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 164
+        },
+        "call_8259923915337783177": {
+          "id": "call_8259923915337783177",
+          "ok": true,
+          "tool": "query_range",
+          "agent": "baseline",
+          "query": "expr=service:request_errors:ratio_rate2m{service=~\"checkout|payment\"} end=2026-12-29T11:45:47Z start=2026-12-29T11:40:00Z",
+          "result": {
+            "kind": "json",
+            "note": "No series matched over this window. Check the metric name with list_metrics, or widen the window: this lab scrapes every 60s, so short windows can be empty.",
+            "value": {
+              "end": "2026-12-29T11:45:47+00:00",
+              "expr": "service:request_errors:ratio_rate2m{service=~\"checkout|payment\"}",
+              "note": "No series matched over this window. Check the metric name with list_metrics, or widen the window: this lab scrapes every 60s, so short windows can be empty.",
+              "start": "2026-12-29T11:40:00+00:00",
+              "series": [],
+              "truncated": false,
+              "series_total": 0,
+              "step_seconds": 60.0,
+              "series_returned": 0
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 90
+        },
+        "call_10816667297098776647": {
+          "id": "call_10816667297098776647",
+          "ok": true,
+          "tool": "flag_history",
+          "agent": "baseline",
+          "query": "since=2026-12-29T11:00:00Z until=2026-12-29T11:46:00Z flag=paymentFailure",
+          "result": {
+            "kind": "table",
+            "note": "",
+            "rows": [
+              [
+                "68",
+                "2026-12-29T11:40:49+00:00",
+                "310.1",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "66",
+                "2026-12-29T11:38:25+00:00",
+                "454.5",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "61",
+                "2026-12-29T11:23:53+00:00",
+                "1326",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "58",
+                "2026-12-29T11:16:26+00:00",
+                "1773",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "56",
+                "2026-12-29T11:13:01+00:00",
+                "1978",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ]
+            ],
+            "columns": [
+              "id",
+              "occurred_at",
+              "seconds_before_window_end",
+              "source",
+              "kind",
+              "target"
+            ],
+            "rowCount": 5
+          },
+          "server": "mcp-changes",
+          "stepId": "s-baseline",
+          "durationMs": 144
+        },
+        "call_13789961122004510921": {
+          "id": "call_13789961122004510921",
+          "ok": true,
+          "tool": "query_range",
+          "agent": "baseline",
+          "query": "start=2026-12-29T11:40:00Z end=2026-12-29T11:45:47Z expr=sum(rate(http_requests_total{service=\"checkout\",status=~\"5..\"}[1m])) / sum(rate(http_requests_total{service=\"checkout\"}[1m]))",
+          "result": {
+            "kind": "json",
+            "note": "No series matched over this window. Check the metric name with list_metrics, or widen the window: this lab scrapes every 60s, so short windows can be empty.",
+            "value": {
+              "end": "2026-12-29T11:45:47+00:00",
+              "expr": "sum(rate(http_requests_total{service=\"checkout\",status=~\"5..\"}[1m])) / sum(rate(http_requests_total{service=\"checkout\"}[1m]))",
+              "note": "No series matched over this window. Check the metric name with list_metrics, or widen the window: this lab scrapes every 60s, so short windows can be empty.",
+              "start": "2026-12-29T11:40:00+00:00",
+              "series": [],
+              "truncated": false,
+              "series_total": 0,
+              "step_seconds": 60.0,
+              "series_returned": 0
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 283
+        },
+        "call_14328514078749069225": {
+          "id": "call_14328514078749069225",
+          "ok": true,
+          "tool": "recent_changes",
+          "agent": "baseline",
+          "query": "before=2026-12-29T11:45:36Z within=30m",
+          "result": {
+            "kind": "table",
+            "note": "",
+            "rows": [
+              [
+                "67",
+                "2026-12-29T11:40:49+00:00",
+                "286.1",
+                "remediation",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "68",
+                "2026-12-29T11:40:49+00:00",
+                "286.1",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "66",
+                "2026-12-29T11:38:25+00:00",
+                "430.5",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "65",
+                "2026-12-29T11:36:59+00:00",
+                "516.3",
+                "flagd",
+                "flag_change",
+                "productCatalogLockContention"
+              ],
+              [
+                "63",
+                "2026-12-29T11:32:43+00:00",
+                "772.8",
+                "flagd",
+                "flag_change",
+                "productCatalogFailure"
+              ]
+            ],
+            "columns": [
+              "id",
+              "occurred_at",
+              "seconds_before_window_end",
+              "source",
+              "kind",
+              "target"
+            ],
+            "rowCount": 10
+          },
+          "server": "mcp-changes",
+          "stepId": "s-baseline",
+          "durationMs": 205
+        },
+        "call_18386422523395781528": {
+          "id": "call_18386422523395781528",
+          "ok": true,
+          "tool": "flag_state",
+          "agent": "baseline",
+          "query": "pattern=payment",
+          "result": {
+            "kind": "table",
+            "note": "1 flag(s) are NOT off. In this lab an active flag IS the injected fault, so check flag_history for when it was turned on.",
+            "rows": [
+              [
+                "paymentFailure",
+                "100%",
+                "1",
+                "true",
+                "false",
+                "Fail payment service charge requests n%"
+              ],
+              [
+                "paymentUnreachable",
+                "off",
+                "false",
+                "true",
+                "true",
+                "Payment service is unavailable"
+              ]
+            ],
+            "columns": [
+              "key",
+              "variant",
+              "value",
+              "enabled",
+              "is_off",
+              "description"
+            ],
+            "rowCount": 2
+          },
+          "server": "mcp-changes",
+          "stepId": "s-baseline",
+          "durationMs": 169
+        }
+      },
+      "escalation": {
+        "reason": "The automated incident investigation could not correlate the current error spike in checkout and payment services with any active feature flags or configuration changes.",
+        "trigger": "the Commander proposed no action: The evidence does not support any change because the paymentFailure flag was already disabled at 2026-12-29T11:40:49Z, prior to the high error rate alert firing at 2026-12-29T11:45:36Z, and no other supporting evidence for the current error spike is available.",
+        "whatIsKnown": "At 2026-12-29T11:45:36Z, alerts for ServiceHighErrorRate fired for both checkout and payment services. At 2026-12-29T11:45:55Z, metrics confirmed elevated error ratios of 0.46 for checkout and 0.60 for payment. The paymentFailure feature flag was enabled briefly at 2026-12-29T11:38:25Z and disabled at 2026-12-29T11:40:49Z, prior to the error spike.",
+        "whatToCheck": [
+          "Inspect application logs for checkout and payment services around 2026-12-29T11:45:00Z for unhandled exceptions or connection timeouts.",
+          "Verify downstream dependencies of the payment service, such as external payment gateway integrations or internal databases.",
+          "Check infrastructure resource utilization (CPU, memory) on checkout and payment service pods at 2026-12-29T11:45:36Z."
+        ]
+      },
+      "finishedAt": "2026-12-29T11:47:04.883802+00:00",
+      "hypotheses": [
+        {
+          "id": "h1",
+          "cause": "The paymentFailure feature flag was toggled on and caused high error rates in payment and checkout services.",
+          "service": "payment",
+          "category": "feature flag",
+          "reasoning": "Although the paymentFailure flag was toggled on, it was disabled at 2026-12-29T11:40:49Z, which is prior to the high error rate alert firing at 2026-12-29T11:45:36Z, making it unlikely to be the primary root cause for the current incident.",
+          "confidence": 0.2,
+          "evidenceIds": [
+            "f-baseline-payment-failure-flag",
+            "f-baseline-error-ratio"
+          ]
+        },
+        {
+          "id": "h2",
+          "cause": "An unknown ongoing issue is causing high error rates in checkout and payment services.",
+          "service": "checkout",
+          "category": "unknown",
+          "reasoning": "Both checkout and payment are reporting high error ratios at 2026-12-29T11:45:55Z matching the active alerts, but further investigation is needed to identify the exact trigger since previous flag changes occurred earlier.",
+          "confidence": 0.8,
+          "evidenceIds": [
+            "f-baseline-error-ratio"
+          ]
+        }
+      ],
+      "postmortem": null,
+      "lastEventId": 3289,
+      "verification": null,
+      "actionRequestId": null
+    },
+    "events": [
+      {
+        "at": "2026-12-29T11:45:47.694872+00:00",
+        "seq": 3263,
+        "data": {
+          "model": {
+            "commander": "google:gemini-3.5-flash-lite",
+            "specialist": "google:gemini-3.5-flash-lite"
+          },
+          "runId": "run_53813d927477",
+          "status": "investigating",
+          "incident": "INC-9",
+          "startedAt": "2026-12-29T11:45:47.439876+00:00"
+        },
+        "type": "run",
+        "offsetMs": 0
+      },
+      {
+        "at": "2026-12-29T11:45:47.696141+00:00",
+        "seq": 3264,
+        "data": {
+          "runId": "run_53813d927477",
+          "status": "intake",
+          "alertsAdded": 1
+        },
+        "type": "run",
+        "offsetMs": 1
+      },
+      {
+        "at": "2026-12-29T11:45:47.707590+00:00",
+        "seq": 3265,
+        "data": {
+          "id": "s-baseline",
+          "agent": "baseline",
+          "label": "Investigating (single agent)",
+          "status": "running"
+        },
+        "type": "step",
+        "offsetMs": 12
+      },
+      {
+        "at": "2026-12-29T11:45:49.416540+00:00",
+        "seq": 3266,
+        "data": {
+          "id": "call_13789961122004510921",
+          "ok": true,
+          "tool": "query_range",
+          "agent": "baseline",
+          "query": "start=2026-12-29T11:40:00Z end=2026-12-29T11:45:47Z expr=sum(rate(http_requests_total{service=\"checkout\",status=~\"5..\"}[1m])) / sum(rate(http_requests_total{service=\"checkout\"}[1m]))",
+          "result": {
+            "kind": "json",
+            "note": "No series matched over this window. Check the metric name with list_metrics, or widen the window: this lab scrapes every 60s, so short windows can be empty.",
+            "value": {
+              "end": "2026-12-29T11:45:47+00:00",
+              "expr": "sum(rate(http_requests_total{service=\"checkout\",status=~\"5..\"}[1m])) / sum(rate(http_requests_total{service=\"checkout\"}[1m]))",
+              "note": "No series matched over this window. Check the metric name with list_metrics, or widen the window: this lab scrapes every 60s, so short windows can be empty.",
+              "start": "2026-12-29T11:40:00+00:00",
+              "series": [],
+              "truncated": false,
+              "series_total": 0,
+              "step_seconds": 60.0,
+              "series_returned": 0
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 283
+        },
+        "type": "tool_call",
+        "offsetMs": 1721
+      },
+      {
+        "at": "2026-12-29T11:45:50.530915+00:00",
+        "seq": 3267,
+        "data": {
+          "id": "call_7842120615469700981",
+          "ok": true,
+          "tool": "list_metrics",
+          "agent": "baseline",
+          "query": "pattern=request",
+          "result": {
+            "kind": "json",
+            "note": "",
+            "value": {
+              "note": null,
+              "names": [
+                "demo_ad_requests_total",
+                "demo_recommendation_requests_total",
+                "feature_flag_evaluation_requests_total",
+                "http_client_active_requests",
+                "http_client_request_body_size_bytes_bucket",
+                "http_client_request_body_size_bytes_count",
+                "http_client_request_body_size_bytes_sum",
+                "http_client_request_duration_seconds_bucket",
+                "http_client_request_duration_seconds_count",
+                "http_client_request_duration_seconds_sum",
+                "http_server_active_requests",
+                "http_server_request_body_size_bytes_bucket",
+                "http_server_request_body_size_bytes_count",
+                "http_server_request_body_size_bytes_sum",
+                "http_server_request_duration_seconds_bucket",
+                "http_server_request_duration_seconds_count",
+                "http_server_request_duration_seconds_sum",
+                "jaeger_storage_requests_total",
+                "kestrel_queued_requests",
+                "nginx_requests_total",
+                "otelcol_exporter_in_flight_requests",
+                "rpc_client_request_size_bytes_bucket",
+                "rpc_client_request_size_bytes_count",
+                "rpc_client_request_size_bytes_sum",
+                "rpc_client_requests_per_rpc_bucket",
+                "rpc_client_requests_per_rpc_count",
+                "rpc_client_requests_per_rpc_sum",
+                "rpc_server_request_size_bytes_bucket",
+                "rpc_server_request_size_bytes_count",
+                "rpc_server_request_size_bytes_sum",
+                "rpc_server_requests_per_rpc_bucket",
+                "rpc_server_requests_per_rpc_count",
+                "rpc_server_requests_per_rpc_sum",
+                "service:request_duration_ms:p95_2m",
+                "service:request_errors:ratio_rate2m"
+              ],
+              "pattern": "request",
+              "truncated": false,
+              "names_total": 35,
+              "names_returned": 35
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 113
+        },
+        "type": "tool_call",
+        "offsetMs": 2836
+      },
+      {
+        "at": "2026-12-29T11:45:52.643259+00:00",
+        "seq": 3268,
+        "data": {
+          "id": "call_8259923915337783177",
+          "ok": true,
+          "tool": "query_range",
+          "agent": "baseline",
+          "query": "expr=service:request_errors:ratio_rate2m{service=~\"checkout|payment\"} end=2026-12-29T11:45:47Z start=2026-12-29T11:40:00Z",
+          "result": {
+            "kind": "json",
+            "note": "No series matched over this window. Check the metric name with list_metrics, or widen the window: this lab scrapes every 60s, so short windows can be empty.",
+            "value": {
+              "end": "2026-12-29T11:45:47+00:00",
+              "expr": "service:request_errors:ratio_rate2m{service=~\"checkout|payment\"}",
+              "note": "No series matched over this window. Check the metric name with list_metrics, or widen the window: this lab scrapes every 60s, so short windows can be empty.",
+              "start": "2026-12-29T11:40:00+00:00",
+              "series": [],
+              "truncated": false,
+              "series_total": 0,
+              "step_seconds": 60.0,
+              "series_returned": 0
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 90
+        },
+        "type": "tool_call",
+        "offsetMs": 4948
+      },
+      {
+        "at": "2026-12-29T11:45:53.753274+00:00",
+        "seq": 3269,
+        "data": {
+          "id": "call_2864738304967183665",
+          "ok": true,
+          "tool": "list_metrics",
+          "agent": "baseline",
+          "query": "pattern=error",
+          "result": {
+            "kind": "json",
+            "note": "",
+            "value": {
+              "note": null,
+              "names": [
+                "httpcheck_error",
+                "otelcol_scraper_errored_metric_points_total",
+                "service:request_errors:ratio_rate2m",
+                "system_network_errors_total"
+              ],
+              "pattern": "error",
+              "truncated": false,
+              "names_total": 4,
+              "names_returned": 4
+            }
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 140
+        },
+        "type": "tool_call",
+        "offsetMs": 6058
+      },
+      {
+        "at": "2026-12-29T11:45:55.601599+00:00",
+        "seq": 3270,
+        "data": {
+          "id": "call_8130105519463794303",
+          "ok": true,
+          "tool": "query",
+          "agent": "baseline",
+          "query": "max_series=10 expr=service:request_errors:ratio_rate2m",
+          "result": {
+            "kind": "table",
+            "note": "",
+            "rows": [
+              [
+                "service:request_errors:ratio_rate2m",
+                "0.4615"
+              ],
+              [
+                "service:request_errors:ratio_rate2m",
+                "0.00551"
+              ],
+              [
+                "service:request_errors:ratio_rate2m",
+                "0"
+              ],
+              [
+                "service:request_errors:ratio_rate2m",
+                "0"
+              ],
+              [
+                "service:request_errors:ratio_rate2m",
+                "0.6"
+              ]
+            ],
+            "columns": [
+              "metric",
+              "value"
+            ],
+            "rowCount": 8
+          },
+          "server": "mcp-prometheus",
+          "stepId": "s-baseline",
+          "durationMs": 164
+        },
+        "type": "tool_call",
+        "offsetMs": 7906
+      },
+      {
+        "at": "2026-12-29T11:45:58.193303+00:00",
+        "seq": 3271,
+        "data": {
+          "id": "call_14328514078749069225",
+          "ok": true,
+          "tool": "recent_changes",
+          "agent": "baseline",
+          "query": "before=2026-12-29T11:45:36Z within=30m",
+          "result": {
+            "kind": "table",
+            "note": "",
+            "rows": [
+              [
+                "67",
+                "2026-12-29T11:40:49+00:00",
+                "286.1",
+                "remediation",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "68",
+                "2026-12-29T11:40:49+00:00",
+                "286.1",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "66",
+                "2026-12-29T11:38:25+00:00",
+                "430.5",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "65",
+                "2026-12-29T11:36:59+00:00",
+                "516.3",
+                "flagd",
+                "flag_change",
+                "productCatalogLockContention"
+              ],
+              [
+                "63",
+                "2026-12-29T11:32:43+00:00",
+                "772.8",
+                "flagd",
+                "flag_change",
+                "productCatalogFailure"
+              ]
+            ],
+            "columns": [
+              "id",
+              "occurred_at",
+              "seconds_before_window_end",
+              "source",
+              "kind",
+              "target"
+            ],
+            "rowCount": 10
+          },
+          "server": "mcp-changes",
+          "stepId": "s-baseline",
+          "durationMs": 205
+        },
+        "type": "tool_call",
+        "offsetMs": 10498
+      },
+      {
+        "at": "2026-12-29T11:45:59.649238+00:00",
+        "seq": 3272,
+        "data": {
+          "id": "call_828262094600438285",
+          "ok": true,
+          "tool": "flag_state",
+          "agent": "baseline",
+          "query": "active_only=True",
+          "result": {
+            "kind": "table",
+            "note": "1 flag(s) are NOT off. In this lab an active flag IS the injected fault, so check flag_history for when it was turned on.",
+            "rows": [
+              [
+                "paymentFailure",
+                "100%",
+                "1",
+                "true",
+                "false",
+                "Fail payment service charge requests n%"
+              ]
+            ],
+            "columns": [
+              "key",
+              "variant",
+              "value",
+              "enabled",
+              "is_off",
+              "description"
+            ],
+            "rowCount": 1
+          },
+          "server": "mcp-changes",
+          "stepId": "s-baseline",
+          "durationMs": 116
+        },
+        "type": "tool_call",
+        "offsetMs": 11954
+      },
+      {
+        "at": "2026-12-29T11:46:00.786293+00:00",
+        "seq": 3273,
+        "data": {
+          "id": "call_10816667297098776647",
+          "ok": true,
+          "tool": "flag_history",
+          "agent": "baseline",
+          "query": "since=2026-12-29T11:00:00Z until=2026-12-29T11:46:00Z flag=paymentFailure",
+          "result": {
+            "kind": "table",
+            "note": "",
+            "rows": [
+              [
+                "68",
+                "2026-12-29T11:40:49+00:00",
+                "310.1",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "66",
+                "2026-12-29T11:38:25+00:00",
+                "454.5",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "61",
+                "2026-12-29T11:23:53+00:00",
+                "1326",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "58",
+                "2026-12-29T11:16:26+00:00",
+                "1773",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ],
+              [
+                "56",
+                "2026-12-29T11:13:01+00:00",
+                "1978",
+                "flagd",
+                "flag_change",
+                "paymentFailure"
+              ]
+            ],
+            "columns": [
+              "id",
+              "occurred_at",
+              "seconds_before_window_end",
+              "source",
+              "kind",
+              "target"
+            ],
+            "rowCount": 5
+          },
+          "server": "mcp-changes",
+          "stepId": "s-baseline",
+          "durationMs": 144
+        },
+        "type": "tool_call",
+        "offsetMs": 13091
+      },
+      {
+        "at": "2026-12-29T11:46:02.979970+00:00",
+        "seq": 3274,
+        "data": {
+          "id": "call_18386422523395781528",
+          "ok": true,
+          "tool": "flag_state",
+          "agent": "baseline",
+          "query": "pattern=payment",
+          "result": {
+            "kind": "table",
+            "note": "1 flag(s) are NOT off. In this lab an active flag IS the injected fault, so check flag_history for when it was turned on.",
+            "rows": [
+              [
+                "paymentFailure",
+                "100%",
+                "1",
+                "true",
+                "false",
+                "Fail payment service charge requests n%"
+              ],
+              [
+                "paymentUnreachable",
+                "off",
+                "false",
+                "true",
+                "true",
+                "Payment service is unavailable"
+              ]
+            ],
+            "columns": [
+              "key",
+              "variant",
+              "value",
+              "enabled",
+              "is_off",
+              "description"
+            ],
+            "rowCount": 2
+          },
+          "server": "mcp-changes",
+          "stepId": "s-baseline",
+          "durationMs": 169
+        },
+        "type": "tool_call",
+        "offsetMs": 15285
+      },
+      {
+        "at": "2026-12-29T11:46:50.754334+00:00",
+        "seq": 3275,
+        "data": {
+          "id": "call_6729541537725502388",
+          "ok": true,
+          "tool": "search_logs",
+          "agent": "baseline",
+          "query": "service=payment start=2026-12-29T11:45:00Z level=error end=2026-12-29T11:46:47Z",
+          "result": {
+            "kind": "json",
+            "note": "Nothing matched. Check the service name with log_services (names are exact, e.g. 'payment' not 'payment-service'), widen the window, or drop the text filter -- full text uses AND across words, so every word must appear. A level filter excludes lines with no severity field at all, which in this lab is every frontend-proxy access log.",
+            "value": {
+              "end": "2026-12-29T11:46:47+00:00",
+              "note": "Nothing matched. Check the service name with log_services (names are exact, e.g. 'payment' not 'payment-service'), widen the window, or drop the text filter -- full text uses AND across words, so every word must appear. A level filter excludes lines with no severity field at all, which in this lab is every frontend-proxy access log.",
+              "text": null,
+              "level": "error",
+              "lines": [],
+              "start": "2026-12-29T11:45:00+00:00",
+              "service": "payment",
+              "trace_id": null,
+              "collapsed": false,
+              "truncated": false,
+              "hits_total": 0,
+              "hits_scanned": 0,
+              "index_pattern": "otel-logs-*",
+              "lines_returned": 0
+            }
+          },
+          "server": "mcp-opensearch",
+          "stepId": "s-baseline",
+          "durationMs": 1663
+        },
+        "type": "tool_call",
+        "offsetMs": 63059
+      },
+      {
+        "at": "2026-12-29T11:46:53.090889+00:00",
+        "seq": 3276,
+        "data": {
+          "id": "s-baseline",
+          "agent": "baseline",
+          "status": "done",
+          "findings": 2,
+          "durationMs": 65362
+        },
+        "type": "step",
+        "offsetMs": 65396
+      },
+      {
+        "at": "2026-12-29T11:46:53.095090+00:00",
+        "seq": 3277,
+        "data": {
+          "usd": 0.0,
+          "capUsd": 2.0,
+          "wallMs": 65499,
+          "llmCalls": 11,
+          "tokensIn": 74004,
+          "tokensOut": 862
+        },
+        "type": "cost",
+        "offsetMs": 65400
+      },
+      {
+        "at": "2026-12-29T11:46:53.099972+00:00",
+        "seq": 3278,
+        "data": {
+          "id": "f-baseline-error-ratio",
+          "body": "At 2026-12-29T11:45:55Z, service:request_errors:ratio_rate2m showed checkout error ratio at 0.4615 and payment at 0.60.",
+          "data": {
+            "tools": [
+              "query"
+            ],
+            "uncitedToolCalls": []
+          },
+          "kind": "evidence",
+          "agent": "baseline",
+          "title": "checkout error ratio 0.46 and payment error ratio 0.60",
+          "confidence": 1.0,
+          "toolCallIds": [
+            "call_8130105519463794303"
+          ]
+        },
+        "type": "finding",
+        "offsetMs": 65405
+      },
+      {
+        "at": "2026-12-29T11:46:53.103146+00:00",
+        "seq": 3279,
+        "data": {
+          "id": "f-baseline-payment-failure-flag",
+          "body": "Flag paymentFailure was turned from off to 100% at 2026-12-29T11:38:25Z and disabled back to off at 2026-12-29T11:40:49Z.",
+          "data": {
+            "tools": [
+              "flag_history"
+            ],
+            "uncitedToolCalls": []
+          },
+          "kind": "evidence",
+          "agent": "baseline",
+          "title": "paymentFailure flag enabled at 2026-12-29T11:38:25Z",
+          "confidence": 1.0,
+          "toolCallIds": [
+            "call_10816667297098776647"
+          ]
+        },
+        "type": "finding",
+        "offsetMs": 65408
+      },
+      {
+        "at": "2026-12-29T11:46:53.104915+00:00",
+        "seq": 3280,
+        "data": {
+          "steps": [
+            "15 tools available",
+            "Both checkout and payment services exhibit high error ratios while the paymentFailure feature flag history shows past activations."
+          ],
+          "summary": "Single-agent baseline: one agent with every tool, no plan and no fan-out.",
+          "dispatched": [
+            "baseline"
+          ]
+        },
+        "type": "plan",
+        "offsetMs": 65410
+      },
+      {
+        "at": "2026-12-29T11:46:53.112299+00:00",
+        "seq": 3281,
+        "data": {
+          "id": "s-rank",
+          "agent": "commander",
+          "label": "Ranking hypotheses",
+          "status": "running"
+        },
+        "type": "step",
+        "offsetMs": 65417
+      },
+      {
+        "at": "2026-12-29T11:46:55.367058+00:00",
+        "seq": 3282,
+        "data": [
+          {
+            "id": "h1",
+            "cause": "The paymentFailure feature flag was toggled on and caused high error rates in payment and checkout services.",
+            "service": "payment",
+            "category": "feature flag",
+            "reasoning": "Although the paymentFailure flag was toggled on, it was disabled at 2026-12-29T11:40:49Z, which is prior to the high error rate alert firing at 2026-12-29T11:45:36Z, making it unlikely to be the primary root cause for the current incident.",
+            "confidence": 0.2,
+            "evidenceIds": [
+              "f-baseline-payment-failure-flag",
+              "f-baseline-error-ratio"
+            ]
+          },
+          {
+            "id": "h2",
+            "cause": "An unknown ongoing issue is causing high error rates in checkout and payment services.",
+            "service": "checkout",
+            "category": "unknown",
+            "reasoning": "Both checkout and payment are reporting high error ratios at 2026-12-29T11:45:55Z matching the active alerts, but further investigation is needed to identify the exact trigger since previous flag changes occurred earlier.",
+            "confidence": 0.8,
+            "evidenceIds": [
+              "f-baseline-error-ratio"
+            ]
+          }
+        ],
+        "type": "hypotheses",
+        "offsetMs": 67672
+      },
+      {
+        "at": "2026-12-29T11:46:55.374044+00:00",
+        "seq": 3283,
+        "data": {
+          "id": "s-rank",
+          "agent": "commander",
+          "status": "done"
+        },
+        "type": "step",
+        "offsetMs": 67679
+      },
+      {
+        "at": "2026-12-29T11:46:55.375144+00:00",
+        "seq": 3284,
+        "data": {
+          "usd": 0.0,
+          "capUsd": 2.0,
+          "wallMs": 67780,
+          "llmCalls": 12,
+          "tokensIn": 75020,
+          "tokensOut": 1256
+        },
+        "type": "cost",
+        "offsetMs": 67680
+      },
+      {
+        "at": "2026-12-29T11:46:55.380649+00:00",
+        "seq": 3285,
+        "data": {
+          "id": "s-propose",
+          "agent": "commander",
+          "label": "Choosing an action",
+          "status": "running"
+        },
+        "type": "step",
+        "offsetMs": 67685
+      },
+      {
+        "at": "2026-12-29T11:47:04.865730+00:00",
+        "seq": 3286,
+        "data": {
+          "id": "s-propose",
+          "agent": "commander",
+          "status": "done"
+        },
+        "type": "step",
+        "offsetMs": 77170
+      },
+      {
+        "at": "2026-12-29T11:47:04.873579+00:00",
+        "seq": 3287,
+        "data": {
+          "usd": 0.0,
+          "capUsd": 2.0,
+          "wallMs": 77278,
+          "llmCalls": 14,
+          "tokensIn": 77660,
+          "tokensOut": 1772
+        },
+        "type": "cost",
+        "offsetMs": 77178
+      },
+      {
+        "at": "2026-12-29T11:47:04.885432+00:00",
+        "seq": 3288,
+        "data": {
+          "runId": "run_53813d927477",
+          "status": "escalated",
+          "findings": 2,
+          "headline": "Checkout and payment services are experiencing high error rates as of 2026-12-29T11:45:55Z.",
+          "verified": false,
+          "actionRequestId": ""
+        },
+        "type": "run",
+        "offsetMs": 77190
+      },
+      {
+        "at": "2026-12-29T11:47:04.887140+00:00",
+        "seq": 3289,
+        "data": {
+          "usd": 0.0,
+          "capUsd": 2.0,
+          "wallMs": 77293,
+          "llmCalls": 14,
+          "tokensIn": 77660,
+          "tokensOut": 1772
+        },
+        "type": "cost",
+        "offsetMs": 77192
+      }
+    ]
+  }
+}
