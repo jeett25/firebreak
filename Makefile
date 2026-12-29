@@ -9,7 +9,7 @@ NET = $(shell $(COMPOSE) config --format json | python3 -c \
 .PHONY: dev up lab down logs seed token flag mcp-smoke alert runs migrate eval replay replays \
 	rag-ingest rag-eval rag-search card a2a actions postmortem scenarios cassette \
 	cassette-stop cassette-replay blackbox redteam redteam-run judge judge-agreement \
-	clean-disk lab-stop
+	clean-disk lab-stop deploy-bundle
 
 dev: infra/.env ## App with hot reload, in the foreground
 	$(DEV) up --build
@@ -40,6 +40,13 @@ clean-disk: ## Reclaim build caches and dangling images (never volumes, never da
 	@echo "Kept on purpose: every volume, the lab's images, and the other projects' containers."
 	@echo "To free another ~10GB you can delete the OpenTelemetry Demo images, but they are a"
 	@echo "multi-gigabyte download to get back: docker images 'ghcr.io/open-telemetry/demo'"
+
+deploy-bundle: ## Assemble infra/deploy/, the files the demo host needs beside the compose file
+	@rm -rf infra/deploy && mkdir -p infra/deploy
+	cp -R knowledge infra/deploy/knowledge
+	cp -R evals/results infra/deploy/results
+	mkdir -p infra/deploy/replays && cp evals/replays/*.json infra/deploy/replays/
+	@echo "infra/deploy assembled: corpus, eval reports and $$(ls infra/deploy/replays | wc -l | tr -d ' ') replays."
 
 lab-stop: ## Stop the lab, keep its images; frees about 4GB of RAM
 	$(COMPOSE) --profile lab stop load-generator frontend frontend-proxy ad cart checkout \

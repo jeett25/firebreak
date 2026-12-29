@@ -1,0 +1,171 @@
+# The public demo. Eight services, no lab, no agents that can act, no API keys.
+#
+# This is a separate file rather than an override of docker-compose.yml, because that file
+# `include`s the whole OpenTelemetry Demo and a deployment must not pull 10 GB of images it will
+# never run. Images come from GHCR by tag; nothing is built on the server.
+#
+#   TAG=<sha> docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
+name: firebreak
+
+x-timing: &timing
+  start_period: 120s
+  start_interval: 3s
+  interval: 30s
+  retries: 3
+
+x-registry: &registry ghcr.io/jeett25
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      # 80 and 443 on a server. Overridable so the stack can be rehearsed on a machine
+      # whose 80 is already taken -- which is every development machine running the dev stack.
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+    environment:
+      # A hostname here turns on HTTPS with a real certificate; `:80` serves plain HTTP.
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS, a hostname or :80}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    healthcheck:
+      test: ['CMD', 'wget', '-qO/dev/null', 'http://127.0.0.1:2019/config/']
+      <<: *timing
+    # Sevline must be reachable even when Firebreak is not. Same rule as the dev stack.
+    depends_on:
+      sevline-api:
+        condition: service_healthy
+      sevline-web:
+        condition: service_healthy
+
+  sevline-web:
+    image: ${REGISTRY:-ghcr.io/jeett25}/sevline-web:${TAG:-latest}
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'wget', '-qO/dev/null', 'http://127.0.0.1:5173/']
+      <<: *timing
+    depends_on:
+      sevline-api:
+        condition: service_healthy
+
+  sevline-api:
+    image: ${REGISTRY:-ghcr.io/jeett25}/sevline-api:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      MONGODB_URI: mongodb://mongo:27017/sevline?replicaSet=rs0
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:?set CLIENT_ORIGIN to the public URL}
+      TRUST_PROXY: 1
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET}
+      # Deliberately unset: Sevline's outgoing webhook would tell Firebreak to resume a run,
+      # and on a replay host there is no run to resume.
+      FIREBREAK_WEBHOOK_URL: ''
+    healthcheck:
+      test: ['CMD', 'wget', '-qO/dev/null', 'http://127.0.0.1:4000/api/health']
+      <<: *timing
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    command: ['--replSet', 'rs0', '--bind_ip_all', '--wiredTigerCacheSizeGB', '0.25']
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ['CMD', 'bash', '-c', 'echo > /dev/tcp/127.0.0.1/27017']
+      <<: *timing
+
+  mongo-init:
+    image: mongo:8
+    restart: 'no'
+    volumes:
+      - ./mongo/init-replica-set.js:/init.js:ro
+    command: ['mongosh', '--quiet', 'mongodb://mongo:27017/?directConnection=true', '/init.js']
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: firebreak
+      POSTGRES_DB: firebreak
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'firebreak']
+      <<: *timing
+
+  # Kept even though intake never starts here: /health reports `degraded` without it, and a
+  # demo whose own status page says it is degraded is a bad first impression.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      <<: *timing
+
+  firebreak:
+    image: ${REGISTRY:-ghcr.io/jeett25}/firebreak:${TAG:-latest}
+    restart: unless-stopped
+    # No published port. Caddy reaches it on the compose network at /agent/*, and nothing else
+    # should be able to reach it at all.
+    environment:
+      SEVLINE_URL: http://sevline-api:4000
+      SEVLINE_SERVICE_TOKEN: ${SEVLINE_SERVICE_TOKEN:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET}
+      DATABASE_URL: postgresql://firebreak:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/firebreak
+      REDIS_URL: redis://redis:6379/0
+      # Hard-coded, not an environment variable with a default. This host serves recorded runs:
+      # intake does not start, POST /alerts/alertmanager answers 503, and the remediation client
+      # refuses to execute. Making it configurable would mean a stray value in a .env file could
+      # turn a public URL into something that accepts alerts from anyone and spends real model
+      # quota answering them.
+      DEMO_MODE: replay
+      # No GROQ_API_KEY and no GOOGLE_API_KEY, on purpose: this deployment cannot call a model
+      # even if something asked it to.
+      #
+      # The MCP servers and the remediation service are not deployed either, so these stay empty
+      # and /health reports no tools rather than five broken ones.
+      MCP_PROMETHEUS_URL: ''
+      MCP_JAEGER_URL: ''
+      MCP_OPENSEARCH_URL: ''
+      MCP_CHANGES_URL: ''
+      MCP_SEVLINE_URL: ''
+      REMEDIATION_A2A_URL: ''
+      KNOWLEDGE_ROOT: /app/knowledge
+      FASTEMBED_CACHE_PATH: /opt/models
+      HF_HOME: /opt/models
+      HF_HUB_OFFLINE: '1'
+    volumes:
+      # Both read-only and both committed to git: the corpus the explainers refer to, and the
+      # eval reports that /agent/evals/latest serves to the evals page.
+      - ./deploy/knowledge:/app/knowledge:ro
+      - ./deploy/results:/app/evals/results:ro
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)
+      <<: *timing
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  caddy-data:
+  mongo-data:
+  postgres-data:

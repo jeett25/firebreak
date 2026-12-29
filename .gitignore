@@ -20,3 +20,4 @@ infra/otel-demo/run/
 # Poisoned cassette copies, written per red-team payload from the clean tape. Derived, and
 # they contain injection text that has no business in the repo.
 evals/cassettes/*.*.json
+infra/deploy/
