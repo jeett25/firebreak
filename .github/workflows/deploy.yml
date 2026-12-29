@@ -117,8 +117,14 @@ jobs:
           ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" bash -s <<'REMOTE'
             set -euo pipefail
             cd ~/firebreak
+            # Replaced, not appended: appending would add a new TAG line on every deploy, and a
+            # file with fifty TAG lines that happens to work because the last one wins is a trap
+            # for whoever next reads it.
+            grep -vE '^(TAG|REGISTRY)=' .env.prod > .env.tmp || true
+            mv .env.tmp .env.prod
             echo "TAG=${{ github.sha }}" >> .env.prod
             echo "REGISTRY=${{ env.REGISTRY }}" >> .env.prod
+            chmod 600 .env.prod
             docker compose -f docker-compose.prod.yml --env-file .env.prod pull --quiet
             docker compose -f docker-compose.prod.yml --env-file .env.prod up --detach --wait --remove-orphans
           REMOTE

@@ -21,3 +21,7 @@ infra/otel-demo/run/
 # they contain injection text that has no business in the repo.
 evals/cassettes/*.*.json
 infra/deploy/
+
+# The demo host's secrets, generated locally and pasted into the DEPLOY_ENV repo secret.
+.env.prod*
+infra/.env.prod*
