@@ -229,12 +229,40 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
 
 ## Session 12: Deploy + polish ⬜
 - [ ] `docker-compose.prod.yml`, image builds to GHCR, deploy to EC2 over SSH from GitHub Actions.
+      **Built, never run**: the compose file, the workflow, the Caddyfile and `docs/DEPLOY.md`
+      are all complete and have no server to run on. See the Oracle note below.
 - [ ] Public replay demo with demo accounts.
 - [ ] README: problem, demo GIF/video, architecture, results table (real numbers -- take them
       from `docs/RESULTS.md`, which is the results of record), design decisions, how to run.
 - [x] Final check of the UI against DESIGN.md: responsive down to 360px, dark mode and
       contrast measured to WCAG AA, keyboard paths reviewed. **Lighthouse not run** -- no
       browser was reachable from the session; the bundle budget was checked instead.
+
+### Session 12, part 2 (2026-12-30): no free host in Mumbai, and an architecture bug it exposed
+
+**The host.** 167 consecutive `oci compute instance launch` attempts over 19 hours, every one
+`Out of host capacity`. A manual `VM.Standard.E2.1.Micro` (x86) attempt returned the same, so the
+shortage is not ARM contention -- it spans both of Mumbai AD-1's free fleets. The tenancy is not
+the constraint: `limits value-get` reports 41 A1 cores available and 0 used. The home region
+cannot be changed and Always Free exists only there, so retrying is the only lever. The retry
+loop now rotates all three free configurations (A1 2/12, A1 1/6, E2.1.Micro) and records which
+one landed, because what to do next depends on which it was.
+
+**The bug this turned up.** Chasing an ARM shape made it worth checking what the images were
+built for, and they were built for x86 only: `runs-on: ubuntu-latest`, no `platforms:` key, and
+no mention of architecture in the compose file or the runbook. The deploy would have gone green
+and then died on the host with `exec format error`. The workflow now builds each image on a
+runner of its own architecture and merges the manifests, with a step that fails if a published
+manifest lists fewer than two. Nineteen hours of retrying had been aimed at a server the
+pipeline could not have used.
+
+**Also done, needing no server:** `infra/.env.prod.example`, which did not exist -- CLAUDE.md
+requires the `.env.example` files be kept current, and `.gitignore`'s `infra/.env.prod*` was
+swallowing the template as well as the secrets, so it carries a negation now.
+
+**Unverified.** The multi-arch build has not been run: it needs a Deploy run, which needs a host.
+The arm64 half in particular is untested, and `apps/firebreak/Dockerfile` executes `onnxruntime`
+at build time, which is the step most likely to behave differently on the ARM runner.
 
 ---
 

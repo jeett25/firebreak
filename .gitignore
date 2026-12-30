@@ -25,3 +25,5 @@ infra/deploy/
 # The demo host's secrets, generated locally and pasted into the DEPLOY_ENV repo secret.
 .env.prod*
 infra/.env.prod*
+# ...but the template carries no values and belongs in the repo.
+!infra/.env.prod.example

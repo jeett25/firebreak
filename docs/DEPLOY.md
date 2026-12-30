@@ -128,6 +128,21 @@ previous version is already in the registry.
   host — the remediation service is not deployed and `REMEDIATION_A2A_URL` is empty — so an
   approval records a decision and goes no further. If you would rather nobody could click it, seed
   only the reporter account.
+- **Architecture is handled, not assumed.** The Deploy workflow builds each image for both
+  `linux/amd64` and `linux/arm64` on native runners and publishes a multi-arch manifest, so the
+  host pulls the right binary whether it is an Ampere A1 or an x86 micro. Nothing here, and
+  nothing in the compose file, needs to know which. Until 2026-12-30 the images were amd64-only
+  and an ARM host would have failed with `exec format error` after a green deploy.
+- **On a 1 GB `VM.Standard.E2.1.Micro`, add swap before the first deploy.** The stack fits, but
+  with little to spare: `DEMO_MODE=replay` never calls retrieval, so the ONNX models -- which
+  load lazily -- never load, and Firebreak is a read-only API over Postgres. Give it room anyway:
+
+  ```sh
+  sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+  sudo mkswap /swapfile && sudo swapon /swapfile
+  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+  ```
+
 - **What survives a redeploy:** the volumes. Mongo, Postgres and Caddy's certificates persist, so
   seeding and importing are first-boot steps only.
 - **Memory:** about 1.5 GB in use. Mongo is capped at a 0.25 GB cache and Redis persists nothing.

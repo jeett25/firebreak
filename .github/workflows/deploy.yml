@@ -23,9 +23,27 @@ env:
   REGISTRY: ghcr.io/${{ github.repository_owner }}
 
 jobs:
+  # Built once per architecture on a runner of that architecture, never under QEMU. The
+  # firebreak image runs Python at build time to bake the ONNX retrieval models in, and
+  # emulating onnxruntime to do it is both painfully slow and prone to dying outright.
+  # GitHub's arm64 runners are free for public repositories, so this costs nothing.
+  #
+  # Each arch pushes its own `<sha>-<arch>` tag; the manifest job below joins them into one
+  # multi-arch tag. Without this the images were amd64-only, and an Oracle Ampere (ARM) host
+  # would have pulled them and died with `exec format error` on first boot.
   images:
-    name: Build and push images
-    runs-on: ubuntu-latest
+    name: Build and push images (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            platform: linux/amd64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            platform: linux/arm64
     permissions:
       contents: read
       packages: write
@@ -42,16 +60,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Three images, each tagged with the commit SHA. The SHA is what the deploy job pins, so a
-      # rollback is `TAG=<older sha> docker compose up -d` and nothing else.
+      # Three images. The SHA is what the deploy job pins, so a rollback is
+      # `TAG=<older sha> docker compose up -d` and nothing else. The cache scope carries the
+      # arch: one shared scope would have the two runners overwriting each other's layers.
       - name: firebreak
         uses: docker/build-push-action@v7
         with:
           context: apps/firebreak
+          platforms: ${{ matrix.platform }}
           push: true
-          tags: ${{ env.REGISTRY }}/firebreak:${{ github.sha }},${{ env.REGISTRY }}/firebreak:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: ${{ env.REGISTRY }}/firebreak:${{ github.sha }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=firebreak-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=firebreak-${{ matrix.arch }}
 
       - name: sevline-api
         uses: docker/build-push-action@v7
@@ -59,10 +79,11 @@ jobs:
           context: .
           file: apps/sevline-api/Dockerfile
           target: prod
+          platforms: ${{ matrix.platform }}
           push: true
-          tags: ${{ env.REGISTRY }}/sevline-api:${{ github.sha }},${{ env.REGISTRY }}/sevline-api:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: ${{ env.REGISTRY }}/sevline-api:${{ github.sha }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=sevline-api-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=sevline-api-${{ matrix.arch }}
 
       - name: sevline-web
         uses: docker/build-push-action@v7
@@ -70,14 +91,54 @@ jobs:
           context: .
           file: apps/sevline-web/Dockerfile
           target: prod
+          platforms: ${{ matrix.platform }}
           push: true
-          tags: ${{ env.REGISTRY }}/sevline-web:${{ github.sha }},${{ env.REGISTRY }}/sevline-web:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: ${{ env.REGISTRY }}/sevline-web:${{ github.sha }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=sevline-web-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=sevline-web-${{ matrix.arch }}
+
+  # Joins the two per-arch tags into one multi-arch tag, so `docker pull` on the host gets the
+  # right binary without the compose file or the deploy knowing which architecture it is on.
+  manifest:
+    name: Merge the multi-arch manifests
+    needs: images
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create the manifest lists
+        run: |
+          set -euo pipefail
+          for image in firebreak sevline-api sevline-web; do
+            docker buildx imagetools create \
+              --tag "${{ env.REGISTRY }}/$image:${{ github.sha }}" \
+              --tag "${{ env.REGISTRY }}/$image:latest" \
+              "${{ env.REGISTRY }}/$image:${{ github.sha }}-amd64" \
+              "${{ env.REGISTRY }}/$image:${{ github.sha }}-arm64"
+            echo "$image: amd64 + arm64 -> ${{ github.sha }}"
+          done
+
+      # A manifest that exists but lists one architecture is the failure this whole job guards
+      # against, and it is silent until a host pulls it. Assert both are really in there.
+      - name: Assert both architectures are present
+        run: |
+          set -euo pipefail
+          for image in firebreak sevline-api sevline-web; do
+            got=$(docker buildx imagetools inspect --raw \
+              "${{ env.REGISTRY }}/$image:${{ github.sha }}" | grep -c '"architecture"' || true)
+            echo "$image: $got architectures"
+            [ "$got" -ge 2 ] || { echo "::error::$image is not multi-arch"; exit 1; }
+          done
 
   deploy:
     name: Deploy over SSH
-    needs: images
+    needs: manifest
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
