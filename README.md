@@ -3,7 +3,11 @@
 **Multi-agent incident response: AI agents that investigate a production alert, find the root
 cause with cited evidence, and propose a reversible fix that runs only after a human approves it.**
 
-<!-- DEMO-LINK -->
+**[→ Open the live demo](https://firebreak.duckdns.org)** — sign in as `priya@sevline.dev` / `sevline-demo`.
+
+The demo serves four **recorded** investigations. It holds no model keys and cannot reach any
+target system: `DEMO_MODE=replay` and an empty remediation URL are hardcoded into the production
+compose file, so nothing you click there can change anything in the world.
 
 [![CI](https://github.com/jeett25/firebreak/actions/workflows/ci.yml/badge.svg)](https://github.com/jeett25/firebreak/actions/workflows/ci.yml)
 ![tests](https://img.shields.io/badge/tests-323%20passing-brightgreen)
@@ -162,6 +166,7 @@ make rag-eval                         # retrieval recall@5 and MRR
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Build log, session by session, including what broke |
 | [docs/DESIGN.md](docs/DESIGN.md) | The design system behind the UI |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | How the public demo is hosted, and why it cannot act |
+| [docs/HOSTING.md](docs/HOSTING.md) | Where the demo runs, what it costs, and how to move or retire it |
 
 ## Status and limitations
 

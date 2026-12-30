@@ -192,17 +192,39 @@ jobs:
 
       # The healthchecks say the containers are alive. This says the thing a visitor touches
       # actually answers, which is not the same claim.
+      #
+      # Checked over https, not http: once SITE_ADDRESS is a hostname rather than ":80", Caddy
+      # gets a certificate and answers http with a 308 to https. The first version of this step
+      # asked for 200 over http and failed a perfectly good deploy on its own success.
       - name: Verify from the outside
         run: |
           host="${{ secrets.DEPLOY_HOST }}"
+          # A bare ":80" SITE_ADDRESS has no certificate, so fall back to http for that case.
+          scheme=https
+          curl -sS -o /dev/null --max-time 20 "https://$host/" || scheme=http
+          echo "checking over $scheme"
+
           for path in / /api/health; do
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "http://$host$path" || echo 000)
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$scheme://$host$path" || echo 000)
             echo "$path -> $code"
             [ "$code" = 200 ] || { echo "::error::$path answered $code, expected 200"; exit 1; }
           done
+
+          # Where there is a certificate, plain http must send visitors to it rather than serving
+          # the site unencrypted. Asserted rather than assumed: a redirect to the wrong place, or
+          # no redirect at all, is a real misconfiguration and this is the only step that sees it.
+          if [ "$scheme" = https ]; then
+            redirect=$(curl -sS -o /dev/null -w '%{redirect_url}' --max-time 20 "http://$host/" || echo '')
+            echo "http:// -> $redirect"
+            case "$redirect" in
+              https://$host/*) echo "http redirects to https, as it must" ;;
+              *) echo "::error::http:// redirected to '$redirect', expected https://$host/"; exit 1 ;;
+            esac
+          fi
+
           # /agent/* must refuse an unauthenticated caller. A 200 here would mean the
           # forward_auth in the Caddyfile has stopped gating the agent surface.
-          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "http://$host/agent/evals/latest" || echo 000)
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$scheme://$host/agent/evals/latest" || echo 000)
           echo "/agent/evals/latest -> $code"
           case "$code" in
             401 | 403) echo "agent surface is gated, as it must be" ;;

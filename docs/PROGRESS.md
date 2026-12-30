@@ -227,13 +227,12 @@ Status: ⬜ not started · 🟡 in progress · ✅ done
       misses), because the agents write their own PromQL and it differs every time. The cassette
       makes a replay cheap, not deterministic.
 
-## Session 12: Deploy + polish ⬜
-- [ ] `docker-compose.prod.yml`, image builds to GHCR, deploy to EC2 over SSH from GitHub Actions.
-      **Built, never run**: the compose file, the workflow, the Caddyfile and `docs/DEPLOY.md`
-      are all complete and have no server to run on. See the Oracle note below.
-- [ ] Public replay demo with demo accounts.
-- [ ] README: problem, demo GIF/video, architecture, results table (real numbers -- take them
-      from `docs/RESULTS.md`, which is the results of record), design decisions, how to run.
+## Session 12: Deploy + polish ✅
+- [x] `docker-compose.prod.yml`, image builds to GHCR, deploy over SSH from GitHub Actions.
+      Live on Google Cloud, not EC2 or Oracle -- see `docs/HOSTING.md`.
+- [x] Public replay demo with demo accounts. Four replays imported, six incidents seeded.
+- [x] README: problem, live demo link, architecture, results table, design decisions, how to run.
+      **No demo GIF** -- the live link supersedes it and a GIF was never recorded.
 - [x] Final check of the UI against DESIGN.md: responsive down to 360px, dark mode and
       contrast measured to WCAG AA, keyboard paths reviewed. **Lighthouse not run** -- no
       browser was reachable from the session; the bundle budget was checked instead.
@@ -263,6 +262,30 @@ swallowing the template as well as the secrets, so it carries a negation now.
 **Unverified.** The multi-arch build has not been run: it needs a Deploy run, which needs a host.
 The arm64 half in particular is untested, and `apps/firebreak/Dockerfile` executes `onnxruntime`
 at build time, which is the step most likely to behave differently on the ARM runner.
+
+### Session 12, part 3 (2026-12-30): live on Google Cloud
+
+After 193 failed Oracle attempts the demo moved to GCP: `e2-medium` (2 vCPU, 4 GB) in
+`us-central1-c`, Ubuntu 24.04, paid from the 90-day $300 trial credit. Live at
+**https://firebreak.duckdns.org** with a Let's Encrypt certificate Caddy obtained itself.
+
+The first Deploy run built all six images (three services x two architectures), merged the
+manifests and passed the both-architectures assert, deployed over SSH, and brought all seven
+containers up healthy -- then **failed its own verify step**. With a real hostname Caddy answers
+plain http with a 308, and the check asked for 200 over http. It was written when `SITE_ADDRESS`
+was `:80`. Now it checks https, and additionally asserts that http redirects *to the right
+place*, which is stricter than the version that passed before.
+
+Verified by hand against the live site: `/` 200, `/api/health` 200 with `{"status":"ok","db":"up"}`,
+`/agent/evals/latest` **401** (the `forward_auth` gate holding), http 308 to https, valid
+certificate to 2027-03-30, JS bundle served.
+
+`docs/HOSTING.md` is new and is the handover document for the day the trial credit ends
+(~2026-03-20): downsize to the free `e2-micro`, move to Oracle, or retire the demo, each written
+out in full along with the six mistakes this deploy already made once.
+
+**Not done:** the demo GIF, dropped because a live link is better than a recording of one. The
+Lighthouse run is still outstanding from part 1.
 
 ---
 
